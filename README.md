@@ -3,12 +3,12 @@
 Checks how faithfully an archived page replays, by comparing the replay with the screenshot taken at capture time. Part of Web Capture.
 
 > [!NOTE]
-> Work in progress. A check can be run by hand on one or more WACZ files (below). The thresholds
-> that separate "same" from "differs" are provisional, and there is no service yet.
+> Work in progress. A fidelity check can be run by hand on one or more WACZ files (below). The
+> thresholds that separate Same from Differs are provisional, and there is no service yet.
 
-## What a check does
+## What a fidelity check does
 
-For a WACZ written by BrowserHive, a check:
+For a WACZ written by BrowserHive, a fidelity check:
 
 1. reads the screenshot BrowserHive took right after the page loaded, and how it was taken
    (viewport, device pixel ratio, how long it waited, which Chromium),
@@ -19,16 +19,16 @@ For a WACZ written by BrowserHive, a check:
 
 The result is one of:
 
-| Verdict      | Meaning                                                                                                                                               |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| same         | The replay matches the screenshot taken at capture time.                                                                                              |
-| different    | The replay does not match, or the viewer could not find the page in the archive.                                                                      |
-| undetermined | The two cannot be compared: there is no screenshot from capture time, the Chromium version differs, the replay failed, or too much of the page moves. |
+| Result       | In `report.json` | Meaning                                                                                                                                               |
+| ------------ | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Same         | `same`           | The replay matches the screenshot taken at capture time.                                                                                              |
+| Differs      | `differs`        | The replay does not match, or the viewer could not find the page in the archive.                                                                      |
+| Undetermined | `undetermined`   | The two cannot be compared: there is no screenshot from capture time, the Chromium version differs, the replay failed, or too much of the page moves. |
 
 A WACZ with no screenshot from capture time, a different Chromium version or no record of how the
 capture waited is not replayed at all.
 
-## Running a check
+## Running a fidelity check
 
 The Chromium that replays must be isolated, because a replayed page runs scripts written by
 someone else. capture-fidelity does not start Chromium; it connects to one over CDP and refuses
@@ -50,7 +50,8 @@ node dist/main.js check a.wacz b.wacz --cdp http://127.0.0.1:9222 --replay 192.0
 
 This prints one line per WACZ and writes `out/index.html`, with `report.json` and the pictures
 (capture time, replay, difference) for each WACZ. `--tolerance`, `--max-different` and
-`--min-compared` set the thresholds.
+`--min-compared` set the thresholds. A file that cannot be read is skipped, and the command then
+exits with 1; the report still covers the rest.
 
 ## Development
 

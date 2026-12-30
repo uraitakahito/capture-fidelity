@@ -17,7 +17,7 @@ describe("judge", () => {
 
   it("違いの割合が線を超えたら「違いあり」", () => {
     expect(judge(THRESHOLDS, SHOWN, { comparedRatio: 1, differentRatio: 0.011 })).toEqual({
-      verdict: "different",
+      verdict: "differs",
       reason: "pixels",
     });
   });
@@ -44,11 +44,11 @@ describe("judge", () => {
     const notFound = { notFound: true };
 
     expect(judge(THRESHOLDS, notFound, { comparedRatio: 1, differentRatio: 0 })).toEqual({
-      verdict: "different",
+      verdict: "differs",
       reason: "not-found",
     });
     expect(judge(THRESHOLDS, notFound, { comparedRatio: 0.1, differentRatio: 0 })).toEqual({
-      verdict: "different",
+      verdict: "differs",
       reason: "not-found",
     });
   });

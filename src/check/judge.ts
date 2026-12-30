@@ -24,6 +24,7 @@ export interface Thresholds {
  * - picture-unreadable  絵の項目は在るが、絵を取り出せない
  * - browser-mismatch    撮った Chromium と、再生する Chromium の版が違う (か、撮った版が読めない)
  * - settle-unknown      撮った時の待ち方の記録が無い (同じ待ち方で再生できない)
+ * - page-date-unreadable 撮った時刻を読めない (再生で開く時点を決められない)
  * - replay-failed       再生できなかった (枠が出ない・読み込みが終わらない など)
  * - size-mismatch       2 枚の絵の大きさが違う
  * - too-little-compared 動く所を外すと、比べられる所が少なすぎる
@@ -33,6 +34,7 @@ export type UndeterminedReason =
   | "picture-unreadable"
   | "browser-mismatch"
   | "settle-unknown"
+  | "page-date-unreadable"
   | "replay-failed"
   | "size-mismatch"
   | "too-little-compared";
@@ -42,11 +44,11 @@ export type UndeterminedReason =
  * - not-found  ビューアが「記録に無い」と出した (ページそのものを再生できない)
  * - pixels     比べた画素の内、違った割合が線を超えた
  */
-export type DifferentReason = "not-found" | "pixels";
+export type DiffersReason = "not-found" | "pixels";
 
 export type Verdict =
   | { verdict: "same" }
-  | { verdict: "different"; reason: DifferentReason }
+  | { verdict: "differs"; reason: DiffersReason }
   | { verdict: "undetermined"; reason: UndeterminedReason; detail?: string };
 
 export const undetermined = (reason: UndeterminedReason, detail?: string): Verdict =>
@@ -80,12 +82,12 @@ export const judge = (
   comparison: Pick<Comparison, "comparedRatio" | "differentRatio">,
 ): Verdict => {
   checkThresholds(thresholds);
-  if (replay.notFound) return { verdict: "different", reason: "not-found" };
+  if (replay.notFound) return { verdict: "differs", reason: "not-found" };
   if (comparison.comparedRatio < thresholds.minComparedRatio) {
     return undetermined("too-little-compared");
   }
   if (comparison.differentRatio > thresholds.maxDifferentRatio) {
-    return { verdict: "different", reason: "pixels" };
+    return { verdict: "differs", reason: "pixels" };
   }
   return { verdict: "same" };
 };

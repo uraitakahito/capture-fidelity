@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CheckReport } from "../src/check/check.js";
 import { JUDGE_VERSION, type Verdict } from "../src/check/judge.js";
-import { numbersLine, renderHtml, verdictLabel } from "../src/check/report.js";
+import { numbersLine, renderHtml, uniqueName, verdictLabel } from "../src/check/report.js";
 
 const report = (verdict: Verdict, overrides: Partial<CheckReport> = {}): CheckReport => ({
   judgeVersion: JUDGE_VERSION,
@@ -15,7 +15,7 @@ const report = (verdict: Verdict, overrides: Partial<CheckReport> = {}): CheckRe
 describe("verdictLabel", () => {
   it("値の字は「同じ」「違いあり」「判じられない」", () => {
     expect(verdictLabel({ verdict: "same" })).toBe("同じ");
-    expect(verdictLabel({ verdict: "different", reason: "pixels" })).toBe("違いあり（絵が違う）");
+    expect(verdictLabel({ verdict: "differs", reason: "pixels" })).toBe("違いあり（絵が違う）");
     expect(verdictLabel({ verdict: "undetermined", reason: "browser-mismatch" })).toBe(
       "判じられない（撮った Chromium と版が違う）",
     );
@@ -32,7 +32,7 @@ describe("numbersLine", () => {
   it("比べた数を 1 行にする", () => {
     const line = numbersLine(
       report(
-        { verdict: "different", reason: "pixels" },
+        { verdict: "differs", reason: "pixels" },
         {
           numbers: {
             total: 1000,
@@ -62,7 +62,7 @@ describe("renderHtml", () => {
         report: report({ verdict: "same" }),
         pictures: { captured: "a/captured.webp" },
       },
-      { name: "b", report: report({ verdict: "different", reason: "pixels" }), pictures: {} },
+      { name: "b", report: report({ verdict: "differs", reason: "pixels" }), pictures: {} },
       {
         name: "c",
         report: report({ verdict: "undetermined", reason: "no-picture" }),
@@ -73,7 +73,7 @@ describe("renderHtml", () => {
 
     expect(html).toContain("4 本: 同じ 2・違いあり 1・判じられない 1");
     expect(html).toContain('<section class="same">');
-    expect(html).toContain('<section class="different">');
+    expect(html).toContain('<section class="differs">');
     expect(html).toContain('<section class="undetermined">');
     expect(html).toContain('src="a/captured.webp"');
     expect(html).toContain("再生していない");
@@ -95,5 +95,18 @@ describe("renderHtml", () => {
     expect(html).not.toContain("<b>name</b>");
     expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
     expect(html).toContain("&lt;b&gt;name&lt;/b&gt;");
+  });
+});
+
+describe("uniqueName", () => {
+  it("同じ名が前に出ていれば、番号を足す (後の報告が、前の報告を上書きしない)", () => {
+    const used = new Set<string>();
+
+    expect(uniqueName("page", used)).toBe("page");
+    expect(uniqueName("page", used)).toBe("page-2");
+    expect(uniqueName("page", used)).toBe("page-3");
+    expect(uniqueName("other", used)).toBe("other");
+    // 足した番号の名が、後から来た名と重なっても、上書きしない
+    expect(uniqueName("page-2", used)).toBe("page-2-2");
   });
 });

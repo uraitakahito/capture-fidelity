@@ -2,19 +2,20 @@
  * 再生の確かめの報告を、人が読む形にする (1 行の字と、絵を並べた HTML)。
  */
 import type { CheckReport } from "./check.js";
-import type { DifferentReason, UndeterminedReason, Verdict } from "./judge.js";
+import type { DiffersReason, UndeterminedReason, Verdict } from "./judge.js";
 
 const UNDETERMINED: Record<UndeterminedReason, string> = {
   "no-picture": "撮った時の絵が無い",
   "picture-unreadable": "撮った時の絵を取り出せない",
   "browser-mismatch": "撮った Chromium と版が違う",
   "settle-unknown": "撮った時の待ち方の記録が無い",
+  "page-date-unreadable": "撮った時刻を読めない",
   "replay-failed": "再生できなかった",
   "size-mismatch": "絵の大きさが違う",
   "too-little-compared": "動く所が広く、比べられる所が少ない",
 };
 
-const DIFFERENT: Record<DifferentReason, string> = {
+const DIFFERENT: Record<DiffersReason, string> = {
   "not-found": "ビューアが「記録に無い」と出した",
   pixels: "絵が違う",
 };
@@ -22,7 +23,7 @@ const DIFFERENT: Record<DifferentReason, string> = {
 /** 判定を、値の字と訳にする (`違いあり（絵が違う）`)。 */
 export const verdictLabel = (verdict: Verdict): string => {
   if (verdict.verdict === "same") return "同じ";
-  if (verdict.verdict === "different") return `違いあり（${DIFFERENT[verdict.reason]}）`;
+  if (verdict.verdict === "differs") return `違いあり（${DIFFERENT[verdict.reason]}）`;
   const detail = verdict.detail === undefined ? "" : `: ${verdict.detail}`;
   return `判じられない（${UNDETERMINED[verdict.reason]}${detail}）`;
 };
@@ -100,7 +101,7 @@ export const renderHtml = (entries: readonly ReportEntry[]): string => {
 body { font-family: sans-serif; margin: 24px; color: #1d2733; }
 section { border-left: 8px solid #999; padding: 4px 16px; margin: 24px 0; }
 section.same { border-color: #2a9d8f; }
-section.different { border-color: #e63946; }
+section.differs { border-color: #e63946; }
 section.undetermined { border-color: #e9c46a; }
 h2 { font-size: 18px; margin: 8px 0; }
 .url { font-size: 13px; color: #5c6773; word-break: break-all; margin: 4px 0; }
@@ -114,9 +115,17 @@ img { width: 100%; border: 1px solid #ccc; }
 </head>
 <body>
 <h1>再生の確かめ</h1>
-<p>${String(entries.length)} 本: 同じ ${String(count("same"))}・違いあり ${String(count("different"))}・判じられない ${String(count("undetermined"))}</p>
+<p>${String(entries.length)} 本: 同じ ${String(count("same"))}・違いあり ${String(count("differs"))}・判じられない ${String(count("undetermined"))}</p>
 ${entries.map(entrySection).join("\n")}
 </body>
 </html>
 `;
+};
+
+/** 同じ名が前に出ていれば、番号を足す (`page`・`page-2`)。 */
+export const uniqueName = (name: string, used: Set<string>): string => {
+  let candidate = name;
+  for (let n = 2; used.has(candidate); n += 1) candidate = `${name}-${String(n)}`;
+  used.add(candidate);
+  return candidate;
 };

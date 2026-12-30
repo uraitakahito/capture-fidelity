@@ -16,7 +16,14 @@ import type { SettleResult } from "../replay/settle.js";
 import { timestampOf } from "../wacz/cdxj.js";
 import { AFTER_LOAD } from "../wacz/facts.js";
 import { openWacz } from "../wacz/wacz.js";
-import { judge, JUDGE_VERSION, type Thresholds, undetermined, type Verdict } from "./judge.js";
+import {
+  checkThresholds,
+  judge,
+  JUDGE_VERSION,
+  type Thresholds,
+  undetermined,
+  type Verdict,
+} from "./judge.js";
 
 /** 誤り (400 以上) で返った、再生の要求 1 つ。 */
 export interface FailedRequest {
@@ -24,8 +31,10 @@ export interface FailedRequest {
   /** 元の URL。 */
   url: string;
   /**
-   * その URL を記録した時の HTTP の状態 (WACZ の索引から)。索引に無ければ undefined。
-   * - undefined: 撮った時に無かった要求 (再生で初めて出た)
+   * その URL を記録した時の HTTP の状態 (WACZ の索引から)。索引に、同じ URL が無ければ undefined。
+   * URL は、どちらも URL の決まりで整えてから照らす (host の大小・符号にした字の違いを吸う)。
+   * - undefined: 索引に同じ URL が無い (撮った時に無かった要求か、索引の側の字が違う ——
+   *   BrowserHive が値を伏せた URL など)
    * - 再生と同じ誤りの状態: 撮った時も誤りで、再生はそのとおりに答えた
    * - 400 より小さい: 記録は在るのに、再生が答えられていない
    */
@@ -70,11 +79,22 @@ export interface CheckResult {
   pictures: { captured?: Uint8Array; replayed?: Uint8Array; diff?: Uint8Array };
 }
 
+/** URL を、URL の決まりで整えた字にする。URL として読めなければ、そのまま。 */
+const canonical = (url: string): string => {
+  try {
+    return new URL(url).href;
+  } catch {
+    return url;
+  }
+};
+
 export const checkWacz = async (
   bytes: Uint8Array,
   replayer: Pick<Replayer, "product" | "replay">,
   thresholds: Thresholds,
 ): Promise<CheckResult> => {
+  // 使えない線では、再生する前に断る
+  checkThresholds(thresholds);
   const wacz = openWacz(bytes);
   const { facts } = wacz;
   const base = {
@@ -95,11 +115,11 @@ export const checkWacz = async (
   if (facts.browser !== replayer.product) {
     return stop(undetermined("browser-mismatch"), picture.webp);
   }
+  if (facts.settle === undefined) return stop(undetermined("settle-unknown"), picture.webp);
   const timestamp = timestampOf(facts.page.date);
-  const [devicePixelRatio] = facts.devicePixelRatios;
-  if (facts.settle === undefined || timestamp === undefined || devicePixelRatio === undefined) {
-    return stop(undetermined("settle-unknown"), picture.webp);
-  }
+  if (timestamp === undefined) return stop(undetermined("page-date-unreadable"), picture.webp);
+  // BrowserHive は、倍率の数だけ読み込みを回し、絵も待ち方の記録も、最後の回の物を残す
+  const devicePixelRatio = facts.devicePixelRatios.at(-1) ?? 1;
 
   // 絵として開けない物は、再生する前に断る
   let capturedPixels: Pixels;
@@ -108,6 +128,19 @@ export const checkWacz = async (
   } catch (error) {
     if (!(error instanceof ImageError)) throw error;
     return stop(undetermined("picture-unreadable", "not-an-image"));
+  }
+  // 撮った時の絵が、窓 × 倍率 の大きさでなければ、同じ窓で再生しても比べられない
+  const wantedWidth = Math.round(facts.viewport.width * devicePixelRatio);
+  const wantedHeight = Math.round(facts.viewport.height * devicePixelRatio);
+  if (capturedPixels.width !== wantedWidth || capturedPixels.height !== wantedHeight) {
+    return stop(
+      undetermined(
+        "size-mismatch",
+        `撮った時の絵が ${String(capturedPixels.width)}×${String(capturedPixels.height)} で、` +
+          `窓 × 倍率 の ${String(wantedWidth)}×${String(wantedHeight)} と違う`,
+      ),
+      picture.webp,
+    );
   }
 
   let replayed: ReplayResult;
@@ -128,9 +161,10 @@ export const checkWacz = async (
   const recorded = new Map<string, number>();
   for (const line of wacz.index) {
     const status = Number(line.status);
+    const url = canonical(line.url);
     // 同じ URL の記録がいくつも在れば、誤りでない物を採る
-    if (Number.isInteger(status) && (recorded.get(line.url) ?? 1000) >= 400) {
-      recorded.set(line.url, status);
+    if (Number.isInteger(status) && (recorded.get(url) ?? 1000) >= 400) {
+      recorded.set(url, status);
     }
   }
   const replay = {
@@ -142,12 +176,19 @@ export const checkWacz = async (
       total: replayed.requests.total,
       failed: replayed.requests.failed.map((item) => ({
         ...item,
-        recordedStatus: recorded.get(item.url),
+        recordedStatus: recorded.get(canonical(item.url)),
       })),
     },
     outside: replayed.outside,
   };
   const pictures = { captured: picture.webp, replayed: replayed.webp };
+  // 「記録に無い」の表示は、絵を見るまでもなく違いあり (下の、比べられない訳より先に見る)
+  if (replayed.notFound) {
+    return {
+      report: { ...base, verdict: { verdict: "differs", reason: "not-found" }, replay },
+      pictures,
+    };
+  }
   // 撮った時の絵は、スクロールバーを隠して撮ってある。隠せなかった再生の絵とは、比べない
   if (!replayed.scrollbarsHidden) {
     return {
@@ -156,9 +197,19 @@ export const checkWacz = async (
     };
   }
 
+  let replayedPixels: Pixels;
+  try {
+    replayedPixels = await decodeImage(replayed.webp);
+  } catch (error) {
+    if (!(error instanceof ImageError)) throw error;
+    return {
+      report: { ...base, verdict: undetermined("replay-failed", "not-an-image"), replay },
+      pictures,
+    };
+  }
   let comparison: Comparison;
   try {
-    comparison = comparePixels(capturedPixels, await decodeImage(replayed.webp), {
+    comparison = comparePixels(capturedPixels, replayedPixels, {
       tolerance: thresholds.tolerance,
       exclude: replayed.moving.map((region) => region.rect),
     });

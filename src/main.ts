@@ -17,8 +17,14 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
 import { type CheckResult, checkWacz } from "./check/check.js";
-import type { Thresholds } from "./check/judge.js";
-import { numbersLine, renderHtml, type ReportEntry, verdictLabel } from "./check/report.js";
+import { checkThresholds, type Thresholds } from "./check/judge.js";
+import {
+  numbersLine,
+  renderHtml,
+  type ReportEntry,
+  uniqueName,
+  verdictLabel,
+} from "./check/report.js";
 import { isolationArgs, MANAGED_POLICY, type ReplayAddress } from "./replay/chromium.js";
 import { startReplayHost } from "./replay/host.js";
 import { connectReplayer, ReplayError } from "./replay/replayer.js";
@@ -95,7 +101,14 @@ const check = async (args: readonly string[]): Promise<number> => {
       "--min-compared",
     ),
   };
+  // 範囲の外の線は、打ち方の違い (再生を始める前に断る)
+  try {
+    checkThresholds(thresholds);
+  } catch (error) {
+    throw new UsageError(error instanceof Error ? error.message : String(error));
+  }
   const out = values.out;
+  await mkdir(out, { recursive: true });
 
   const host = await startReplayHost({ viewerDir: VIEWER_DIR, ...address });
   try {
@@ -105,20 +118,22 @@ const check = async (args: readonly string[]): Promise<number> => {
       address,
       listenHost: address.host,
     });
+    const entries: ReportEntry[] = [];
+    let unreadable = 0;
     try {
       // 外へ出られる Chromium では、1 本も再生しない
       await replayer.assertIsolated();
-      const entries: ReportEntry[] = [];
-      let unreadable = 0;
+      const used = new Set<string>();
       for (const file of positionals) {
-        const name = basename(file).replace(/\.wacz$/, "");
+        const name = uniqueName(basename(file).replace(/\.wacz$/, ""), used);
         let result: CheckResult;
         try {
           result = await checkWacz(new Uint8Array(await readFile(file)), replayer, thresholds);
         } catch (error) {
-          // 読めない WACZ は、その 1 本だけを飛ばして、残りを続ける
-          if (!(error instanceof WaczError)) throw error;
-          console.log(`${name}: 読めない（${error.message}）`);
+          // 読めない file・読めない WACZ は、その 1 本だけを飛ばして、残りを続ける
+          const reason = unreadableReason(error);
+          if (reason === undefined) throw error;
+          console.log(`${name}: 読めない（${reason}）`);
           unreadable += 1;
           continue;
         }
@@ -130,7 +145,8 @@ const check = async (args: readonly string[]): Promise<number> => {
           const picture = result.pictures[kind];
           if (picture === undefined) continue;
           await writeFile(join(folder, `${kind}.webp`), picture);
-          pictures[kind] = `${name}/${kind}.webp`;
+          // `./` を頭に置く (名に `:` が在っても、scheme と読ませない)
+          pictures[kind] = `./${encodeURIComponent(name)}/${kind}.webp`;
         }
         entries.push({ name, report: result.report, pictures });
         const numbers = numbersLine(result.report);
@@ -138,15 +154,24 @@ const check = async (args: readonly string[]): Promise<number> => {
           `${name}: ${verdictLabel(result.report.verdict)}${numbers === "" ? "" : `・${numbers}`}`,
         );
       }
-      await writeFile(join(out, "index.html"), renderHtml(entries));
-      console.log(`報告: ${join(out, "index.html")}`);
       return unreadable === 0 ? 0 : 1;
     } finally {
+      // 途中で止まっても (CDP が切れた など)、済んだ分の報告は残す
+      await writeFile(join(out, "index.html"), renderHtml(entries));
+      console.log(`報告: ${join(out, "index.html")}（${String(entries.length)} 本）`);
       await replayer.close();
     }
   } finally {
     await host.close();
   }
+};
+
+/** その 1 本だけを飛ばす誤りなら、訳の字。全体を止める誤りなら undefined。 */
+const unreadableReason = (error: unknown): string | undefined => {
+  if (error instanceof WaczError) return error.message;
+  // file が無い・読めない (node の file の誤りは、code と syscall を持つ)
+  if (error instanceof Error && "code" in error && "syscall" in error) return error.message;
+  return undefined;
 };
 
 const main = async (argv: readonly string[]): Promise<number> => {
