@@ -68,11 +68,17 @@ exits with 1; the report still covers the rest.
 | `--max-different` | 0.0003  | Differs when more than this share of the compared pixels differ (0.03%).                                                         |
 | `--min-compared`  | 0.5     | Undetermined when less than this share of the viewport is left to compare, once the regions that move on their own are left out. |
 
-The defaults were set on 33 captures labelled by eye and then counted on 29 others. Of those 29,
-both broken replays were reported as Differs, none of the 16 replays that looked the same was
-reported as Differs, and 10 were Undetermined — all of them pages that are mostly video or
-animation. The sample is small: it says the defaults are a reasonable start, not what the error
-rates are.
+The defaults were set on 33 captures labelled by eye and then counted on 29 others. Of those 29:
+
+| What the pair looked like                                                         | Captures | Reported as             |
+| --------------------------------------------------------------------------------- | -------- | ----------------------- |
+| The replay was broken                                                             | 2        | Differs 2               |
+| The same                                                                          | 16       | Same 15, Undetermined 1 |
+| Only content that changes by itself differed (a video frame, a carousel)          | 9        | Undetermined 9          |
+| The screenshot from capture time was the incomplete one (the replay was complete) | 2        | Same 2                  |
+
+All 10 Undetermined were pages that are mostly video or animation. The sample is small: it says
+the defaults are a reasonable start, not what the error rates are.
 
 A tolerance of 0 is too strict for pages with video: lossy screenshots of the still parts of such
 a page differ slightly from one take to the next. Still pages, on the other hand, usually replay
@@ -115,10 +121,11 @@ The version is the `version` in `package.json`; the tag is that version with a `
 
 1. In a pull request, set `version` in `package.json` to `X.Y.Z` (with the last change of the
    release, or on its own).
-2. After it is merged, tag the merge commit on `main` with an annotated tag and push it:
+2. After it is merged, check the version on `main` (`node -p "require('./package.json').version"`),
+   then tag the merge commit with an annotated tag and push it:
    `git tag -a vX.Y.Z -m "vX.Y.Z — summary"`.
-3. The `Release` workflow checks that the tag matches `package.json`, runs `pnpm run check`, and
-   creates the GitHub release from the tag's message.
+3. The `Release` workflow checks that the tag matches `package.json` and is annotated, runs
+   `pnpm run check`, and creates the GitHub release from the tag's message.
 
 A tag that has been pushed is not moved. To fix a release, release the next version.
 
