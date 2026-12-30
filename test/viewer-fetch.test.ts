@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -81,12 +81,67 @@ describe("fetchViewer", () => {
   });
 
   it("束の中の file が symlink なら止まる", async () => {
-    const { archive, lock } = await makeBundle(contents(), "ui.js");
+    const { archive, lock } = await makeBundle(contents(), { linked: "ui.js" });
 
     await expect(fetchViewer(lock, out, fakeRelease(archive))).rejects.toThrow(
       /ui\.js が、ふつうの file でない/,
     );
     await expect(readdir(out)).rejects.toThrow();
+  });
+
+  it("束の中の file が、同じ名の folder なら止まる", async () => {
+    const { archive, lock } = await makeBundle(contents(), { directory: "ui.js" });
+
+    await expect(fetchViewer(lock, out, fakeRelease(archive))).rejects.toThrow(
+      /ui\.js が、ふつうの file でない/,
+    );
+    await expect(readdir(out)).rejects.toThrow();
+  });
+
+  it("束に名の 1 つが無ければ止まる", async () => {
+    const { archive, lock } = await makeBundle(contents(), { omitted: "sw.js" });
+
+    await expect(fetchViewer(lock, out, fakeRelease(archive))).rejects.toThrow();
+    await expect(readdir(out)).rejects.toThrow();
+  });
+
+  it("束に余分な file が在っても、取り出すのも置くのも 6 つだけ", async () => {
+    const { archive } = await makeBundle(contents(), { extra: "extra.js" });
+    // lock の束の sha256 は、余分な file の入った束の物 (中の 6 つの sha256 は同じ)
+    const { lock: plain } = await makeBundle();
+    const lock: ViewerLock = { ...plain, archive: { ...plain.archive, sha256: sha256(archive) } };
+    const release = fakeRelease(archive);
+    const extracted: string[][] = [];
+    const extract = release.extract;
+    release.extract = async (bytes, names, dir) => {
+      await extract(bytes, names, dir);
+      extracted.push((await readdir(dir)).sort());
+    };
+
+    await fetchViewer(lock, out, release);
+
+    expect(extracted).toEqual([[...VIEWER_FILES].sort()]);
+    expect((await readdir(out)).sort()).toEqual([...VIEWER_FILES].sort());
+  });
+
+  it("置く途中で落ちても、前に置いた 6 つはそのまま残り、作りかけは残らない", async () => {
+    await leaveOldViewer();
+    const { archive, lock } = await makeBundle();
+    const release = fakeRelease(archive);
+    let copied = 0;
+    release.copyFile = async (from, to) => {
+      copied += 1;
+      if (copied === 3) throw new Error("ENOSPC: 容量が足りない (試験が投げた)");
+      await copyFile(from, to);
+    };
+
+    await expect(fetchViewer(lock, out, release)).rejects.toThrow(/ENOSPC/);
+
+    expect((await readdir(out)).sort()).toEqual([...VIEWER_FILES].sort());
+    expect(await readFile(join(out, "ui.js"), "utf8")).toBe("console.log('old');");
+    expect(await readFile(join(out, "index.html"), "utf8")).toBe(contents()["index.html"]);
+    // 隣に、作りかけの folder も、退けた前の folder も残っていない
+    expect(await readdir(work)).toEqual(["viewer"]);
   });
 
   it("__version の版が tag と違えば止まる", async () => {
@@ -163,6 +218,14 @@ describe("makeLock", () => {
 
     await expect(makeLock(TAG, fakeRelease(archive, { commit: other }))).rejects.toThrow(
       /revision/,
+    );
+  });
+
+  it("束の中の file が symlink なら、lock を作らない", async () => {
+    const { archive } = await makeBundle(contents(), { linked: "sw.js" });
+
+    await expect(makeLock(TAG, fakeRelease(archive))).rejects.toThrow(
+      /sw\.js が、ふつうの file でない/,
     );
   });
 

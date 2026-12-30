@@ -4,14 +4,16 @@
  * 取った物が「capture-player のその tag の build」だと言えない時は、何も置かずに止まる:
  * - 束の sha256 が、lock の値と違う
  * - 束の中の file が、ふつうの file でない・sha256 が lock の値と違う
- * - `__version` の版が tag と違う・revision が tag の commit の頭と違う
+ * - `__version` の版が tag と違う・revision が tag の commit の頭と違う (7 字より短い revision も断る)
+ *
+ * 置く時は、隣に新しい一式を揃えてから folder ごと入れ替える。途中で落ちても、前に置いた物はそのまま残る。
  *
  * 通信 (download) と tar (extract) と git (tagCommit) は外から渡す。試験は、手元で作った束で動かす。
  */
 import { createHash } from "node:crypto";
-import { cp, lstat, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { chmod, copyFile, lstat, mkdir, mkdtemp, readFile, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import {
   archiveName,
   archiveUrl,
@@ -32,6 +34,8 @@ export interface ViewerDeps {
   download: (url: string) => Promise<Uint8Array>;
   /** 束から、名指した file だけを dir に出す。1 つでも無ければ投げる。 */
   extract: (archive: Uint8Array, names: readonly string[], dir: string) => Promise<void>;
+  /** file を 1 つ写す。渡さなければ node の copyFile (試験が、途中で落ちる形を作るために差し替える)。 */
+  copyFile?: (from: string, to: string) => Promise<void>;
 }
 
 export interface UpdateDeps extends ViewerDeps {
@@ -98,8 +102,50 @@ const withTempDir = async <T>(work: (dir: string) => Promise<T>): Promise<T> => 
   }
 };
 
+const isMissing = (error: unknown): boolean =>
+  error instanceof Error && "code" in error && error.code === "ENOENT";
+
 /**
- * lock が名指す束を取り、照らしてから outDir に置く (前の中身は消す)。
+ * from の 6 つを outDir に置く。outDir の隣に新しい一式を揃えてから、folder ごと入れ替える ——
+ * 写している途中で落ちても (容量が足りない など)、前に置いた物は 6 つとも残り、作りかけは消す。
+ * 2 つが同時に置いても、どちらかの一式が丸ごと残る (file が混ざらない)。
+ */
+const place = async (
+  from: string,
+  outDir: string,
+  copy: (from: string, to: string) => Promise<void>,
+): Promise<void> => {
+  const target = resolve(outDir);
+  await mkdir(dirname(target), { recursive: true });
+  const staging = await mkdtemp(join(dirname(target), `.${basename(target)}.new-`));
+  const previous = `${staging}.previous`;
+  try {
+    // mkdtemp の folder は持ち主しか読めない。置いた後は、ふつうの folder と同じに読める形にする
+    await chmod(staging, 0o755);
+    for (const name of VIEWER_FILES) await copy(join(from, name), join(staging, name));
+
+    let hadPrevious = true;
+    try {
+      await rename(target, previous);
+    } catch (error) {
+      if (!isMissing(error)) throw error;
+      hadPrevious = false;
+    }
+    try {
+      await rename(staging, target);
+    } catch (error) {
+      if (hadPrevious) await rename(previous, target);
+      throw error;
+    }
+  } finally {
+    // 入れ替えが済んでいれば、staging はもう無い (何もしない)
+    await rm(staging, { recursive: true, force: true });
+    await rm(previous, { recursive: true, force: true });
+  }
+};
+
+/**
+ * lock が名指す束を取り、照らしてから outDir に置く (前の中身は、新しい一式と入れ替わる)。
  * 1 つでも合わなければ ViewerRefused を投げ、outDir には触らない。
  */
 export const fetchViewer = async (
@@ -124,9 +170,7 @@ export const fetchViewer = async (
     }
     checkVersion(readVersion(files.__version), lock.tag, lock.commit);
 
-    await rm(outDir, { recursive: true, force: true });
-    await mkdir(outDir, { recursive: true });
-    for (const name of VIEWER_FILES) await cp(join(tmp, name), join(outDir, name));
+    await place(tmp, outDir, deps.copyFile ?? copyFile);
   });
 };
 

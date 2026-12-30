@@ -4,7 +4,7 @@
  */
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -45,26 +45,44 @@ export interface Bundle {
   lock: ViewerLock;
 }
 
-/**
- * 束を作る。`linked` に名を渡すと、その file をふつうの file でなく symlink にする
- * (中身は同じでも、取り込みが断る形)。
- */
+export interface BundleShape {
+  /** その file を、ふつうの file でなく symlink にする (中身は同じ)。 */
+  linked?: ViewerFile;
+  /** その file を、同じ名の folder にする (中に file が 1 つ在る)。 */
+  directory?: ViewerFile;
+  /** その file を、束に入れない。 */
+  omitted?: ViewerFile;
+  /** 6 つのほかに、この名の file を束に足す。 */
+  extra?: string;
+}
+
+/** 束を作る。`shape` で、取り込みが断る形・余分な物の入った形にできる。lock は `files` の中身から作る。 */
 export const makeBundle = async (
   files: Record<ViewerFile, string> = contents(),
-  linked?: ViewerFile,
+  shape: BundleShape = {},
 ): Promise<Bundle> => {
   const dir = await mkdtemp(join(tmpdir(), "capture-fidelity-test-bundle-"));
   try {
+    const members: string[] = [];
     for (const name of VIEWER_FILES) {
-      if (name === linked) {
+      if (name === shape.omitted) continue;
+      members.push(name);
+      if (name === shape.linked) {
         await writeFile(join(dir, `${name}.real`), files[name]);
         await symlink(`${name}.real`, join(dir, name));
+      } else if (name === shape.directory) {
+        await mkdir(join(dir, name));
+        await writeFile(join(dir, name, "inside.js"), files[name]);
       } else {
         await writeFile(join(dir, name), files[name]);
       }
     }
+    if (shape.extra !== undefined) {
+      await writeFile(join(dir, shape.extra), "束に余分に入っていた file");
+      members.push(shape.extra);
+    }
     const out = join(dir, "bundle.tar.gz");
-    await run("tar", ["-czf", out, "-C", dir, ...VIEWER_FILES]);
+    await run("tar", ["-czf", out, "-C", dir, ...members]);
     const archive = new Uint8Array(await readFile(out));
     return {
       archive,
