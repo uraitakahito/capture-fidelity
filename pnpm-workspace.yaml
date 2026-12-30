@@ -1,0 +1,8 @@
+# 公開から 72 時間 (4320 分) を過ぎた版だけを入れる。pnpm 11 の既定は 1440 (24 時間)
+# で、既定のままだと若い版を minimumReleaseAgeExclude に自動で足して install を通して
+# しまう (loose)。値を書くと minimumReleaseAgeStrict が既定で true になり、72 時間に
+# 満たない版は install が止まる (capture-player・capture-scheduler と同じ形)。
+#
+# 除外 (minimumReleaseAgeExclude) は置かない。どうしても若い版が要る時だけ、版を名指して
+# 除外に足し、なぜ・いつ外すかを書くこと。
+minimumReleaseAge: 4320

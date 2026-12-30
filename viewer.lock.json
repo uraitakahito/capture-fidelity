@@ -1,0 +1,17 @@
+{
+  "tag": "v0.14.0",
+  "commit": "5949ae7756844edc4d3028a359992822ef69ae9e",
+  "source": "https://github.com/uraitakahito/capture-player/tree/v0.14.0",
+  "archive": {
+    "name": "capture-player-viewer-v0.14.0.tar.gz",
+    "sha256": "1c110221ae3e475c314c63d2ff238820c5b6d1cf2dee1499d46599cf1c85e1a5"
+  },
+  "files": {
+    "index.html": "decf8821ff4e2b0f506fb6d9b8b80dc62da45b8d84cf77bc3f278b68bfd970f9",
+    "ui.js": "0dd11409311599df92317368f1074a8fa82ec04a29ffbe05969e5dbd71329b11",
+    "sw.js": "75802b4089d3dc456dbe6ff7b59b584a62f015777170efc6a653437023b7714d",
+    "__version": "4bb6e7b447a559395ff5af2d888fc45f9f111f7bfe268787fe445fa62d8c7ba4",
+    "SOURCE.txt": "ce7843028a7d89246f102f225b6ab7f9cf369857dae0a5af8c43e328922c124e",
+    "LICENSE": "8486a10c4393cee1c25392769ddd3b2d6c242d6ec7928e1414efff7dfb2f07ef"
+  }
+}

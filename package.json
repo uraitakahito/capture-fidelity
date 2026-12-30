@@ -1,0 +1,55 @@
+{
+  "//": [
+    "package.json にコメントを書く方法の議論 (npm は `//` という鍵を使わないと決めている):",
+    "https://stackoverflow.com/questions/14221579/how-do-i-add-comments-to-package-json-for-npm-install",
+    "",
+    "ここに書くのは、下の JSON を読んでも分からないことだけ。",
+    "",
+    "## version",
+    "まだ tag を打っていないので 0.0.0。初めの release で、ほかの repo と同じ決まり (タグ vX.Y.Z の v を除いた物) にする。",
+    "",
+    "## ビューアは repo に入れない",
+    "再生に使うビューア (capture-player の build の成果。AGPL-3.0-or-later) は、repo に置かず、",
+    "`pnpm run viewer:fetch` が capture-player の release の束から viewer/ に取る。どの束かは viewer.lock.json が",
+    "tag・commit・sha256 で固定する (束の sha256 も、中の file の sha256 も、この repo に書いた値と照らす)。",
+    "固定を替えるのは `pnpm run viewer:update -- vX.Y.Z` (NOTICE.md の版も合わせる)。",
+    "",
+    "## viewer:* は build してから",
+    "viewer:fetch・viewer:update は dist/ の main.js を呼ぶので、先に build する (script の頭に書いてある)。",
+    "",
+    "## pnpm の版",
+    "packageManager が唯一の出どころ。CI (pnpm/action-setup) もここから読む。"
+  ],
+  "name": "capture-fidelity",
+  "version": "0.0.0",
+  "description": "Checks how faithfully an archived page replays, by comparing the replay with the screenshot taken at capture time. Part of Web Capture.",
+  "license": "Unlicense",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.20.0+sha512.9a6f330a95b66446ea088faf1521405a8a01f07fde7124cc9958dfed52d4bb436737e65b08f85f37b46fcba375092558ac51262b816844b22f63406ed166bfee",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check": "pnpm run typecheck && pnpm run lint && pnpm run format:check && pnpm test && pnpm run build",
+    "viewer:fetch": "pnpm run build && node --enable-source-maps dist/main.js viewer fetch",
+    "viewer:update": "pnpm run build && node --enable-source-maps dist/main.js viewer update"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.4.0",
+    "eslint": "^10.12.0",
+    "eslint-config-prettier": "^10.1.8",
+    "prettier": "^3.9.9",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.0.3"
+  }
+}
