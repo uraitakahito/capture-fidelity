@@ -26,6 +26,16 @@ export const decodeImage = async (bytes: Uint8Array): Promise<Pixels> => {
   }
 };
 
+/** 絵の file の幅と高さ (画素)。画素は開かない。 */
+export const imageSize = async (bytes: Uint8Array): Promise<{ width: number; height: number }> => {
+  try {
+    const { width, height } = await sharp(bytes).metadata();
+    return { width, height };
+  } catch {
+    throw new ImageError("絵として開けない");
+  }
+};
+
 /** 画素の並びを、画素を欠かさない WebP (lossless) にする。違いの絵の赤を滲ませないため。 */
 export const encodeLosslessWebp = async (pixels: Pixels): Promise<Uint8Array> =>
   new Uint8Array(
