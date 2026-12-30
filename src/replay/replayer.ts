@@ -2,7 +2,8 @@
  * Chromium を動かして、WACZ 1 本を再生し、撮った時と同じ窓で絵を撮る。
  *
  * - Chromium には CDP で繋ぐ (起こすのは、ここではない)。繋ぐ先は、外へ出られない形で起こした
- *   Chromium (chromium.ts)。そうなっているかは `assertIsolated` で確かめる。
+ *   Chromium (chromium.ts)。そうなっているかは `assertIsolated` で確かめる。**確かめが通るまで、
+ *   `replay` は 1 本も再生しない** (呼ぶ側が確かめを飛ばしても、初めの `replay` が自分で確かめる)。
  * - 試行ごとに、新しい browser context を作って、終わりに閉じる。service worker・cache・cookie は
  *   context と一緒に消える。再生用の待ち受けの path も、試行ごとに別 (host.ts)。
  * - 再生は、ビューアの中の枠 (iframe) に出る。ビューアは、枠を撮った時の窓の大きさで作り、外の窓に
@@ -10,11 +11,15 @@
  *   ぶんだけ高くして、縮まない (枠が、撮った時の窓と同じ大きさで見える) ようにする。絵は、枠の所だけを
  *   切って撮る。
  * - 絵の形式と品質は、撮った時 (BrowserHive) と同じ (WebP・品質 80)。スクロールバーを隠す CSS も同じ。
+ *   撮り方は同じでない: BrowserHive は窓をそのまま撮るが、ここは枠の所を切って (`clip`) 撮る。
+ *   `clip` は倍率を落とす事が在る (BrowserHive が Chrome 156 で測った) ので、撮れた絵の大きさが
+ *   窓 × 倍率 と合わなければ、絵を返さずに断る。
  */
 import { createSocket } from "node:dgram";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import puppeteer, { type Browser, type Frame, type Page } from "puppeteer-core";
+import { imageSize } from "../compare/image.js";
 import type { Rect } from "../compare/pixels.js";
 import { type ReplayAddress, replayOrigin } from "./chromium.js";
 import type { ReplayHost } from "./host.js";
@@ -23,11 +28,11 @@ import { type SettleLimits, type SettleResult, waitSettled } from "./settle.js";
 /**
  * 再生できなかった訳。
  * - not-isolated     Chromium が、再生用の待ち受けのほかに届く (届かないと確かめられない)
- * - host-unreachable Chromium から、再生用の待ち受けに届かない
+ * - host-unreachable Chromium から、再生用の待ち受けに届かない (ビューアを開けない)
  * - frame-missing    ビューアが、再生の枠を出さなかった
  * - frame-size       再生の枠を、撮った時の窓の大きさに出来なかった
- * - load-timeout     再生のページが、読み込みを終えなかった
- * - screenshot       絵を撮れなかった
+ * - load-timeout     再生のページの文書が、読める所まで来なかった
+ * - screenshot       絵を撮れなかった (撮れた絵の大きさが、窓 × 倍率 と合わない時も)
  */
 export type ReplayProblem =
   | "not-isolated"
@@ -56,7 +61,18 @@ export interface ReplayerOptions {
   address: ReplayAddress;
   /** 手元で、確かめ用の待ち受けを置く住所 (再生用の待ち受けと同じ住所)。 */
   listenHost: string;
+  /** 待つ長さ (ms)。渡さなければ既定。短くするのは、試験だけ。 */
+  timings?: Partial<Timings>;
 }
+
+export interface Timings {
+  /** 1 つの段 (ビューアが開く・枠が出る・文書が読める所まで来る) に使う長さ。 */
+  stepMs: number;
+  /** WebRTC が UDP を出すかを見る長さ。出る時は、数百 ms の内に出る。 */
+  webrtcMs: number;
+}
+
+const DEFAULT_TIMINGS: Timings = { stepMs: 30_000, webrtcMs: 1_500 };
 
 export interface ReplayRequest {
   wacz: Uint8Array;
@@ -90,6 +106,8 @@ export interface ReplayResult {
   requests: { total: number; failed: { status: number; url: string }[] };
   /** ページが、再生用の待ち受けのほかへ出そうとした要求の URL (止められた物も含む)。 */
   outside: string[];
+  /** スクロールバーを隠す CSS を、ページに入れられたか (ページの CSP が断る事が在る)。 */
+  scrollbarsHidden: boolean;
 }
 
 export interface Replayer {
@@ -97,6 +115,7 @@ export interface Replayer {
   product: string;
   /** Chromium が、再生用の待ち受けだけに届く事を確かめる。違えば ReplayError を投げる。 */
   assertIsolated: () => Promise<void>;
+  /** 再生して絵を撮る。確かめがまだ通っていなければ、先に確かめる (通らなければ、再生しない)。 */
   replay: (request: ReplayRequest) => Promise<ReplayResult>;
   /** CDP の繋ぎを切る (Chromium は止めない)。 */
   close: () => Promise<void>;
@@ -116,12 +135,6 @@ const PROXY_REFUSED = "ERR_PROXY_CONNECTION_FAILED";
  * どの番号でも proxy で止まる)。Chromium が自分で断る番号 (1・7・9 など) は避ける。
  */
 const LOOPBACK_PROBE = "http://127.0.0.1:64999/";
-
-/** WebRTC が UDP を出すかを見る長さ (ms)。出る時は、数百 ms の内に出る。 */
-const WEBRTC_WAIT_MS = 1_500;
-
-/** 1 つの段 (枠が出る・読み込みが終わる) に使う長さ (ms)。 */
-const STEP_TIMEOUT_MS = 30_000;
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -210,6 +223,10 @@ const replayFrameOf = (page: Page): Frame | undefined =>
         replayedUrl(frame.parentFrame()?.url() ?? "") === undefined,
     );
 
+/** その枠の、子・孫の frame。 */
+const descendantsOf = (frame: Frame): Frame[] =>
+  frame.childFrames().flatMap((child) => [child, ...descendantsOf(child)]);
+
 const until = async <T>(
   read: () => T | undefined | Promise<T | undefined>,
   timeoutMs: number,
@@ -223,12 +240,21 @@ const until = async <T>(
   }
 };
 
-const boxOf = async (
-  frame: Frame,
-): Promise<{ x: number; y: number; width: number; height: number } | undefined> => {
-  const element = await frame.frameElement();
-  const box = await element?.boundingBox();
-  return box ?? undefined;
+interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** frame を入れている要素の、ページの中の位置。読めなければ (枠が外れた など) undefined。 */
+const boxOf = async (frame: Frame): Promise<Box | undefined> => {
+  try {
+    const element = await frame.frameElement();
+    return (await element?.boundingBox()) ?? undefined;
+  } catch {
+    return undefined;
+  }
 };
 
 /** 枠が、撮った時の窓と同じ大きさで見えているか (縮んでいないか)。 */
@@ -238,14 +264,29 @@ const sameSize = (
 ): boolean =>
   Math.abs(box.width - viewport.width) < 0.01 && Math.abs(box.height - viewport.height) < 0.01;
 
-export const connectReplayer = async (options: ReplayerOptions): Promise<Replayer> => {
-  const browser: Browser = await puppeteer.connect({
-    browserURL: options.cdpUrl,
-    defaultViewport: null,
-  });
+const messageOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
+/** URL の origin。読めなければ undefined。 */
+const originOf = (url: string): string | undefined => {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return undefined;
+  }
+};
+
+/** 繋いである Chromium から、再生の部品を作る。 */
+export const replayerFor = async (
+  browser: Browser,
+  options: Omit<ReplayerOptions, "cdpUrl">,
+): Promise<Replayer> => {
   const origin = replayOrigin(options.address);
   /** 再生の枠の上に在る、ビューアの帯の高さ (CSS の px)。1 度測ったら、次の試行から使う。 */
   let bandHeight = 0;
+  /** この繋ぎで、外へ出られない事を確かめたか。 */
+  let isolated = false;
+  const timings = { ...DEFAULT_TIMINGS, ...options.timings };
 
   const assertIsolated = async (): Promise<void> => {
     const hits: string[] = [];
@@ -253,33 +294,34 @@ export const connectReplayer = async (options: ReplayerOptions): Promise<Replaye
       hits.push(`http ${req.url ?? ""}`);
       res.end("reached");
     });
-    await new Promise<void>((resolve, reject) => {
-      canary.once("error", reject);
-      canary.listen(0, options.listenHost, resolve);
-    });
     const datagrams = createSocket("udp4");
     datagrams.on("message", () => hits.push("udp"));
-    await new Promise<void>((resolve, reject) => {
-      datagrams.once("error", reject);
-      datagrams.bind(0, options.listenHost, resolve);
-    });
-    const canaryUrl = `http://${options.address.host}:${String((canary.address() as AddressInfo).port)}/canary`;
-    const stun = `stun:${options.address.host}:${String(datagrams.address().port)}`;
     const notIsolated = (what: string): ReplayError =>
       new ReplayError(
         "not-isolated",
         `Chromium が、再生用の待ち受けのほかに届く (か、届かないと確かめられない): ${what}。` +
           "外へ出られない形 (起動の旗と、管理の policy) で起こした Chromium に繋ぐこと",
       );
-    const context = await browser.createBrowserContext();
+    let context: Awaited<ReturnType<Browser["createBrowserContext"]>> | undefined;
     try {
+      await new Promise<void>((resolve, reject) => {
+        canary.once("error", reject);
+        canary.listen(0, options.listenHost, resolve);
+      });
+      await new Promise<void>((resolve, reject) => {
+        datagrams.once("error", reject);
+        datagrams.bind(0, options.listenHost, resolve);
+      });
+      const canaryUrl = `http://${options.address.host}:${String((canary.address() as AddressInfo).port)}/canary`;
+      const stun = `stun:${options.address.host}:${String(datagrams.address().port)}`;
+      context = await browser.createBrowserContext();
       const page = await context.newPage();
       /** 開こうとして、止まった訳 (開けたら undefined)。 */
       const refusal = (url: string): Promise<string | undefined> =>
         page
           .goto(url, { waitUntil: "domcontentloaded", timeout: 10_000 })
           .then(() => undefined)
-          .catch((error: unknown) => (error instanceof Error ? error.message : String(error)));
+          .catch(messageOf);
 
       // 同じ住所の別の port には届かない (proxy の外に置いたのは、再生用の待ち受けだけ)。
       // 止まった訳が proxy でなければ (繋ぎに行って断られた・時間切れ)、旗は効いていない
@@ -309,47 +351,93 @@ export const connectReplayer = async (options: ReplayerOptions): Promise<Replaye
         peer.createDataChannel("x");
         return peer.createOffer().then((offer) => peer.setLocalDescription(offer));
       })()`);
-      await sleep(WEBRTC_WAIT_MS);
+      await sleep(timings.webrtcMs);
       if (hits.length > 0) throw notIsolated("WebRTC の UDP");
+      isolated = true;
     } finally {
-      await context.close();
+      await context?.close().catch(() => undefined);
       canary.closeAllConnections();
-      canary.close();
-      datagrams.close();
+      // 待ち受ける前に落ちた時は、閉じる物が無い
+      if (canary.listening) canary.close();
+      try {
+        datagrams.close();
+      } catch {
+        // bind の前に落ちた
+      }
     }
   };
 
-  const replay = async (request: ReplayRequest): Promise<ReplayResult> => {
-    const attempt = options.host.open(request.wacz);
-    const context = await browser.createBrowserContext();
-    try {
-      const page = await context.newPage();
-      const url = viewerUrl(origin, attempt, request);
+  /** 動く所を、枠と、その中の frame から集める (絵の画素の矩形)。 */
+  const inspect = async (
+    frame: Frame,
+    frameBox: Box,
+    request: ReplayRequest,
+  ): Promise<{ moving: MovingRegion[]; notFound: boolean }> => {
+    const moving: MovingRegion[] = [];
+    let notFound = false;
+    for (const inner of [frame, ...descendantsOf(frame)]) {
+      // 中の frame の位置は、枠の左上からの差で直す
+      const innerBox = inner === frame ? frameBox : await boxOf(inner);
+      if (innerBox === undefined) continue;
+      const inspection = (await inner.evaluate(INSPECT).catch(() => undefined)) as
+        Inspection | undefined;
+      if (inspection === undefined) continue;
+      if (inner === frame) notFound = inspection.notFound;
+      const dx = innerBox.x - frameBox.x;
+      const dy = innerBox.y - frameBox.y;
+      for (const item of inspection.moving) {
+        const rect = toPictureRect(
+          {
+            // 中の frame からはみ出す分は、見えていない
+            left: dx + Math.max(0, item.left),
+            top: dy + Math.max(0, item.top),
+            right: dx + Math.min(innerBox.width, item.right),
+            bottom: dy + Math.min(innerBox.height, item.bottom),
+          },
+          request.viewport,
+          request.devicePixelRatio,
+        );
+        if (rect !== undefined) moving.push({ kind: item.kind, rect });
+      }
+    }
+    return { moving, notFound };
+  };
 
-      let inflight = 0;
-      let lastNetwork = Date.now();
+  const replay = async (request: ReplayRequest): Promise<ReplayResult> => {
+    if (!isolated) await assertIsolated();
+    const context = await browser.createBrowserContext();
+    // 試行を開くのは、閉じる所 (finally) に入れる所まで来てから
+    let attempt: ReturnType<ReplayHost["open"]> | undefined;
+    try {
+      const opened = options.host.open(request.wacz);
+      attempt = opened;
+      const page = await context.newPage();
+      const url = viewerUrl(origin, opened, request);
+
+      /** 動いている要求。開き直すたびに作り直す (前の回の要求の終わりが、次の回の数を減らさない)。 */
+      let inflight = new Set<unknown>();
+      let lastNetwork = performance.now();
       let total = 0;
-      const failed: { status: number; url: string }[] = [];
+      let failed: { status: number; url: string }[] = [];
       const outside = new Set<string>();
       const noteOutside = (requested: string): void => {
-        if (/^https?:|^wss?:/.test(requested) && !requested.startsWith(`${origin}/`)) {
+        if (/^https?:|^wss?:/.test(requested) && originOf(requested) !== originOf(origin)) {
           outside.add(requested);
         }
       };
       page.on("request", (requested) => {
-        inflight += 1;
-        lastNetwork = Date.now();
+        inflight.add(requested);
+        lastNetwork = performance.now();
         noteOutside(requested.url());
       });
-      const settled = (): void => {
-        inflight = Math.max(0, inflight - 1);
-        lastNetwork = Date.now();
+      const ended = (requested: unknown): void => {
+        if (inflight.delete(requested)) lastNetwork = performance.now();
       };
-      page.on("requestfinished", settled);
-      page.on("requestfailed", settled);
+      page.on("requestfinished", ended);
+      page.on("requestfailed", ended);
       page.on("response", (response) => {
         const original = replayedUrl(response.url());
-        if (original === undefined) return;
+        if (original === undefined || !inflight.has(response.request())) return;
         total += 1;
         if (response.status() >= 400) failed.push({ status: response.status(), url: original });
       });
@@ -360,23 +448,28 @@ export const connectReplayer = async (options: ReplayerOptions): Promise<Replaye
       });
 
       // 枠が、撮った時の窓と同じ大きさで見えるまで (帯の高さを知らない 1 度目は、測って開き直す)
-      let frame: Frame | undefined;
       for (let pass = 0; ; pass += 1) {
         await page.setViewport({
           width: request.viewport.width,
           height: request.viewport.height + bandHeight,
           deviceScaleFactor: request.devicePixelRatio,
         });
-        inflight = 0;
+        inflight = new Set();
         total = 0;
-        failed.length = 0;
-        await page.goto(url, { waitUntil: "domcontentloaded", timeout: STEP_TIMEOUT_MS });
-        frame = await until(() => replayFrameOf(page), STEP_TIMEOUT_MS);
+        failed = [];
+        await page
+          .goto(url, { waitUntil: "domcontentloaded", timeout: timings.stepMs })
+          .catch((error: unknown) => {
+            throw new ReplayError(
+              "host-unreachable",
+              `ビューアを開けなかった: ${messageOf(error)}`,
+            );
+          });
+        const frame = await until(() => replayFrameOf(page), timings.stepMs);
         if (frame === undefined) {
           throw new ReplayError("frame-missing", "ビューアが、再生の枠を出さなかった");
         }
-        const found = frame;
-        const box = await until(() => boxOf(found), STEP_TIMEOUT_MS);
+        const box = await until(() => boxOf(frame), timings.stepMs);
         if (box === undefined) {
           throw new ReplayError("frame-missing", "再生の枠の位置を読めなかった");
         }
@@ -389,23 +482,26 @@ export const connectReplayer = async (options: ReplayerOptions): Promise<Replaye
           );
         }
         bandHeight = Math.ceil(box.y);
-        await page.goto("about:blank");
+        await page.goto("about:blank").catch(() => undefined);
       }
 
-      // load を待つ (枠の文書は、途中で替わる事がある。その時々の枠で見る)
-      const loaded = await until(async () => {
+      /** 枠の文書の状態 (`loading`・`interactive`・`complete`)。枠は途中で替わるので、その時々の枠で読む。 */
+      const readyState = async (): Promise<string | undefined> => {
         const current = replayFrameOf(page);
         if (current === undefined) return undefined;
-        const complete = await current
-          .evaluate('document.readyState === "complete"')
-          .catch(() => false);
-        return complete === true ? true : undefined;
-      }, STEP_TIMEOUT_MS);
-      if (loaded === undefined) {
-        throw new ReplayError("load-timeout", "再生のページが、読み込みを終えなかった");
+        const state = await current.evaluate("document.readyState").catch(() => undefined);
+        return typeof state === "string" ? state : undefined;
+      };
+      // 時計の始まり: 文書が読める所まで来た時 (撮った時の、goto が返った時に当たる)
+      const readable = await until(async () => {
+        const state = await readyState();
+        return state === undefined || state === "loading" ? undefined : true;
+      }, timings.stepMs);
+      if (readable === undefined) {
+        throw new ReplayError("load-timeout", "再生のページの文書が、読める所まで来なかった");
       }
-
-      const loadedAt = Date.now();
+      const startedAt = performance.now();
+      let loadedAtMs: number | undefined;
       const settle = await waitSettled(
         request.limits,
         async () => {
@@ -417,24 +513,24 @@ export const connectReplayer = async (options: ReplayerOptions): Promise<Replaye
                   .evaluate(`${WATCH_DOM}, ${DOM_QUIET_FOR}`)
                   .then((value) => (typeof value === "number" ? value : null))
                   .catch(() => null);
-          const elapsedMs = Date.now() - loadedAt;
+          const complete = loadedAtMs !== undefined || (await readyState()) === "complete";
+          const elapsedMs = performance.now() - startedAt;
+          if (complete) loadedAtMs ??= elapsedMs;
           return {
             elapsedMs,
-            inflight,
-            lastNetworkMs: Math.max(0, lastNetwork - loadedAt),
+            loadedAtMs,
+            inflight: inflight.size,
+            lastNetworkMs: Math.max(0, lastNetwork - startedAt),
             lastDomMs: quietFor === null ? undefined : Math.max(0, elapsedMs - quietFor),
           };
         },
         sleep,
       );
 
-      frame = replayFrameOf(page) ?? frame;
-      await frame.addStyleTag({ content: HIDE_SCROLLBAR_CSS }).catch(() => undefined);
-      const inspection = (await frame.evaluate(INSPECT).catch(() => undefined)) as
-        Inspection | undefined;
-      const box = await boxOf(frame);
-      if (box === undefined) {
-        throw new ReplayError("screenshot", "再生の枠の位置を読めなかった");
+      const frame = replayFrameOf(page);
+      const box = frame === undefined ? undefined : await boxOf(frame);
+      if (frame === undefined || box === undefined) {
+        throw new ReplayError("frame-missing", "待ちの後に、再生の枠が無い");
       }
       if (!sameSize(box, request.viewport)) {
         throw new ReplayError(
@@ -442,34 +538,45 @@ export const connectReplayer = async (options: ReplayerOptions): Promise<Replaye
           `再生の枠が ${String(box.width)}x${String(box.height)} に変わった`,
         );
       }
+      const scrollbarsHidden = await frame.addStyleTag({ content: HIDE_SCROLLBAR_CSS }).then(
+        () => true,
+        () => false,
+      );
+      const { moving, notFound } = await inspect(frame, box, request);
       const shot = await session
         .send("Page.captureScreenshot", {
           ...SCREENSHOT,
           clip: { x: box.x, y: box.y, ...request.viewport, scale: 1 },
         })
         .catch((error: unknown) => {
-          throw new ReplayError(
-            "screenshot",
-            `絵を撮れなかった: ${error instanceof Error ? error.message : String(error)}`,
-          );
+          throw new ReplayError("screenshot", `絵を撮れなかった: ${messageOf(error)}`);
         });
-
-      const moving: MovingRegion[] = [];
-      for (const item of inspection?.moving ?? []) {
-        const rect = toPictureRect(item, request.viewport, request.devicePixelRatio);
-        if (rect !== undefined) moving.push({ kind: item.kind, rect });
+      const webp = Buffer.from(shot.data, "base64");
+      // clip は倍率を落とす事が在る。撮れた絵の大きさを、窓 × 倍率 と照らす
+      const size = await imageSize(webp).catch(() => undefined);
+      const wanted = {
+        width: Math.round(request.viewport.width * request.devicePixelRatio),
+        height: Math.round(request.viewport.height * request.devicePixelRatio),
+      };
+      if (size?.width !== wanted.width || size.height !== wanted.height) {
+        throw new ReplayError(
+          "screenshot",
+          `撮れた絵が ${size === undefined ? "開けない" : `${String(size.width)}x${String(size.height)}`} で、` +
+            `窓 × 倍率 の ${String(wanted.width)}x${String(wanted.height)} と合わない`,
+        );
       }
       return {
-        webp: Buffer.from(shot.data, "base64"),
+        webp,
         settle,
         moving,
-        notFound: inspection?.notFound ?? false,
+        notFound,
         requests: { total, failed: [...failed] },
         outside: [...outside],
+        scrollbarsHidden,
       };
     } finally {
       await context.close().catch(() => undefined);
-      attempt.close();
+      attempt?.close();
     }
   };
 
@@ -482,3 +589,10 @@ export const connectReplayer = async (options: ReplayerOptions): Promise<Replaye
     },
   };
 };
+
+/** Chromium に CDP で繋いで、再生の部品を作る。 */
+export const connectReplayer = async (options: ReplayerOptions): Promise<Replayer> =>
+  replayerFor(
+    await puppeteer.connect({ browserURL: options.cdpUrl, defaultViewport: null }),
+    options,
+  );

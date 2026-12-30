@@ -1,10 +1,18 @@
 /**
- * 再生の読み込みの後の待ち。撮った時 (BrowserHive) と同じ順で待つ:
- * load → 最短 (`minMs`) → 通信と DOM が `quietMs` の間静か → 最長 (`maxMs`) で切り上げ。
+ * 再生の読み込みの後の待ち。撮った時 (BrowserHive の waitForQuiet) と同じ形で待つ。
  *
- * 待ちの長さは、撮った時の WACZ に在る値 (`settle.limits`) を使う。撮った時と違う所: CPU の
- * 静止 (long task) は見ない。再生は記録から答えるので通信が速く、CPU の合図まで揃えても、
- * 撮った時と同じ瞬間にはならない —— 揃えるのは「静まってから撮る」という順だけ。
+ * - 時計は、文書が読める所まで来た時 (domcontentloaded) から数える。load も、最長も、この時計の中。
+ * - load を待ち、最短 (`minMs`) まで待つ。**静かな間は、その後から数える**: 最短より前に通信も DOM も
+ *   止まっていても、静まったと見るのは、早くて最短 + `quietMs`。
+ * - 通信と DOM が `quietMs` の間静かなら「静まった」。最長 (`maxMs`) に当たれば、動いていても終える。
+ *   load が最長までに来なければ、静まったとは言わない。
+ * - どちらで終えても、その後に尾 (`TAIL_MS`) を置く。
+ *
+ * 長さは、撮った時の WACZ に在る値 (`settle.limits`) を使う。尾は WACZ に載らないので、BrowserHive の
+ * 既定の値を定数で持つ。
+ *
+ * 撮った時と違う所: CPU の静止 (long task が `quietMs` の間無い事) は見ない。再生は記録から答えるので
+ * 通信が速く、撮った時と同じ瞬間にはならない —— 揃えるのは、待ちの順と、静かな間の数え方。
  */
 
 export interface SettleLimits {
@@ -18,15 +26,16 @@ export interface SettleLimits {
   networkConcurrency: number;
 }
 
-/** ある時点の観測。時刻は、load からの ms。 */
+/** ある時点の観測。時刻は、時計の始まり (domcontentloaded) からの ms。 */
 export interface SettleSample {
-  /** load からの経過。 */
   elapsedMs: number;
+  /** load が済んだ時。まだなら undefined。 */
+  loadedAtMs: number | undefined;
   /** いま動いている要求の数。 */
   inflight: number;
-  /** 通信が最後に動いた時 (要求の始まり・終わり)。load からの ms。load より前なら 0。 */
+  /** 通信が最後に動いた時 (要求の始まり・終わり)。動いていなければ 0。 */
   lastNetworkMs: number;
-  /** DOM が最後に変わった時。load からの ms。変わっていなければ 0。読めなければ undefined。 */
+  /** DOM が最後に変わった時。変わっていなければ 0。読めなければ undefined。 */
   lastDomMs: number | undefined;
 }
 
@@ -36,26 +45,31 @@ export type SettleState = "wait" | "quiet" | "deadline";
 /** 観測 1 つから、待ちを終えるかを決める。 */
 export const settleState = (limits: SettleLimits, sample: SettleSample): SettleState => {
   if (sample.elapsedMs >= limits.maxMs) return "deadline";
-  if (sample.elapsedMs < limits.minMs) return "wait";
+  if (sample.loadedAtMs === undefined) return "wait";
+  // 静かな間を数え始める時: load と最短の、遅い方
+  const windowStart = Math.max(limits.minMs, sample.loadedAtMs);
+  const quietSince = (last: number): boolean =>
+    sample.elapsedMs - Math.max(windowStart, last) >= limits.quietMs;
   const networkQuiet =
-    sample.inflight <= limits.networkConcurrency &&
-    sample.elapsedMs - sample.lastNetworkMs >= limits.quietMs;
+    sample.inflight <= limits.networkConcurrency && quietSince(sample.lastNetworkMs);
   // DOM を読めない時 (ページが応えない・文書が替わった直後) は、静かとは見ない
-  const domQuiet =
-    sample.lastDomMs !== undefined && sample.elapsedMs - sample.lastDomMs >= limits.quietMs;
+  const domQuiet = sample.lastDomMs !== undefined && quietSince(sample.lastDomMs);
   return networkQuiet && domQuiet ? "quiet" : "wait";
 };
 
 export interface SettleResult {
   endedBy: "quiet" | "deadline";
-  /** load から、待ちを終えるまで (ms)。 */
+  /** 時計の始まりから、待ちを終えるまで (ms)。尾を含む。 */
   waitedMs: number;
 }
 
 /** 観測を取る間隔 (ms)。 */
 export const POLL_MS = 100;
 
-/** 静まるか、最長に当たるまで、観測を取り続ける。 */
+/** 合図の後に置く尾 (ms)。BrowserHive の既定 (`tailMs`)。 */
+export const TAIL_MS = 100;
+
+/** 静まるか、最長に当たるまで、観測を取り続ける。終えたら、尾を置く。 */
 export const waitSettled = async (
   limits: SettleLimits,
   observe: () => Promise<SettleSample>,
@@ -64,7 +78,10 @@ export const waitSettled = async (
   for (;;) {
     const sample = await observe();
     const state = settleState(limits, sample);
-    if (state !== "wait") return { endedBy: state, waitedMs: sample.elapsedMs };
+    if (state !== "wait") {
+      await sleep(TAIL_MS);
+      return { endedBy: state, waitedMs: sample.elapsedMs + TAIL_MS };
+    }
     await sleep(POLL_MS);
   }
 };

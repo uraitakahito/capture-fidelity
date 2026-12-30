@@ -16,6 +16,10 @@
  * - 再生用の待ち受けは http。service worker は安全な origin でしか動かないので、その origin だけを
  *   安全として扱わせる。
  *
+ * まだ確かめていない道: 名前を引く問い合わせ (DNS)。proxy を通る要求は名前を引かないが、Chromium が
+ * 自分で名前を引く所 (先引き・WebRTC の候補集めなど) が残っていないか、network の resolver が外へ
+ * 回さないかは、本物の Chromium に当てる試験で見る。`--dns-prefetch-disable` が効くかも、そこで見る。
+ *
  * 外へ出られない形は、3 つで出来ている: この旗・管理の policy の file・外へ出られない network
  * (host だけに届く)。旗と policy が効いているかは、再生の前に確かめる (replayer.ts の assertIsolated)。
  */
