@@ -5,9 +5,10 @@ Checks how faithfully an archived page replays, by comparing the replay with the
 > [!NOTE]
 > Work in progress. So far this repository holds the project skeleton, the code that downloads
 > the viewer it will replay archives with, the code that reads a WACZ file (what was captured, and
-> the screenshot taken at capture time), the code that compares the pixels of two screenshots, and
-> the HTTP listener that hands the viewer and one archive to the browser. It does not drive a
-> browser yet, so there is nothing to run end to end.
+> the screenshot taken at capture time), the code that compares the pixels of two screenshots, the
+> HTTP listener that hands the viewer and one archive to the browser, and the code that drives an
+> isolated Chromium to replay an archive and take its screenshot. No command runs a check end to
+> end yet.
 
 ## Development
 

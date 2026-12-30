@@ -24,6 +24,10 @@
     "絵の file (WebP・PNG) を画素の並びに開き、違いの絵を WebP に書く (src/compare/image.ts だけが使う)。",
     "platform ごとの binary は optionalDependencies の package で入り、install の script は要らない。",
     "",
+    "## puppeteer-core",
+    "Chromium に CDP で繋いで動かす (src/replay/replayer.ts だけが使う)。Chromium を持ってくる puppeteer ではなく、",
+    "持ってこない puppeteer-core。Chromium は、外へ出られない形で、別に起こす (src/replay/chromium.ts)。",
+    "",
     "## pnpm の版",
     "packageManager が唯一の出どころ。CI (pnpm/action-setup) もここから読む。"
   ],
@@ -61,6 +65,7 @@
   },
   "dependencies": {
     "fflate": "^0.8.4",
+    "puppeteer-core": "^26.3.0",
     "sharp": "^0.35.6"
   }
 }
