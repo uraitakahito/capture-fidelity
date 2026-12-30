@@ -5,6 +5,11 @@
  * ビューアの file と、その試行の WACZ だけ。ほかの試行の物・ほかの file は、ここからは読めない。
  * 試行を閉じると、その path は 404 になる。
  *
+ * **この待ち受けだけでは、試行は隔たらない。** token は、同じ browser の context で再生したページからは
+ * 隠れない: 再生するページの JavaScript は、ビューアと同じ origin (この待ち受けの host と port) で走り、
+ * 残っている service worker の範囲 (= token の path) や IndexedDB を読める。試行の隔ては、試行ごとに
+ * browser の context を作って捨てる事と、前の試行を閉じてから次を開く事で保つ (呼ぶ側の仕事)。
+ *
  * ビューア (capture-player) は、自分の path の下に service worker を登録する (`/<token>/sw.js`)。
  * 範囲が試行ごとに分かれるので、前の試行の service worker が、後の試行の要求に答える事は無い。
  *
@@ -92,17 +97,19 @@ const sendText = (
 };
 
 /**
- * `Range` の見出しを読む。受けるのは、範囲 1 つだけ (`bytes=a-b`・`bytes=a-`・`bytes=-n`)。
- * 返すのは、始まりと終わり (どちらも含む)。満たせない範囲は "unsatisfiable"。
+ * `Range` の見出しを読む (RFC 9110 の 14 節)。
+ * - 範囲 1 つ (`bytes=a-b`・`bytes=a-`・`bytes=-n`) は、始まりと終わり (どちらも含む) を返す。
+ * - 形は正しいが、長さの外の範囲は "unsatisfiable" (416 で答える)。
+ * - 単位が bytes でない・範囲が 2 つ以上・形の違う字は "ignore" (見出しが無かった物として、丸ごと返す)。
  */
 export const parseRange = (
   header: string,
   size: number,
-): { start: number; end: number } | "unsatisfiable" => {
-  const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
-  if (match === null) return "unsatisfiable";
+): { start: number; end: number } | "unsatisfiable" | "ignore" => {
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(header.trim());
+  if (match === null) return "ignore";
   const [, first = "", last = ""] = match;
-  if (first === "" && last === "") return "unsatisfiable";
+  if (first === "" && last === "") return "ignore";
   if (first === "") {
     // 終わりから n byte
     const count = Number(last);
@@ -110,10 +117,9 @@ export const parseRange = (
     return { start: Math.max(0, size - count), end: size - 1 };
   }
   const start = Number(first);
+  if (last !== "" && Number(last) < start) return "ignore";
   if (start >= size) return "unsatisfiable";
-  const end = last === "" ? size - 1 : Math.min(Number(last), size - 1);
-  if (end < start) return "unsatisfiable";
-  return { start, end };
+  return { start, end: last === "" ? size - 1 : Math.min(Number(last), size - 1) };
 };
 
 const sendWacz = (req: IncomingMessage, res: ServerResponse, wacz: Uint8Array): void => {
@@ -122,11 +128,11 @@ const sendWacz = (req: IncomingMessage, res: ServerResponse, wacz: Uint8Array): 
     "accept-ranges": "bytes",
   };
   const header = req.headers.range;
-  if (header === undefined) {
+  const range = header === undefined ? "ignore" : parseRange(header, wacz.length);
+  if (range === "ignore") {
     send(req, res, 200, base, wacz);
     return;
   }
-  const range = parseRange(header, wacz.length);
   if (range === "unsatisfiable") {
     send(
       req,

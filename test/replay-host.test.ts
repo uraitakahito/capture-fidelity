@@ -1,4 +1,5 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -17,23 +18,41 @@ const VIEWER: Record<string, string> = {
 const waczOf = (seed: number): Uint8Array =>
   Uint8Array.from({ length: 1000 }, (_, index) => (index + seed) % 256);
 
+let workDir: string;
 let viewerDir: string;
 let host: ReplayHost;
 let origin: string;
 
 beforeEach(async () => {
-  viewerDir = await mkdtemp(join(tmpdir(), "capture-fidelity-test-viewer-"));
+  workDir = await mkdtemp(join(tmpdir(), "capture-fidelity-test-host-"));
+  viewerDir = join(workDir, "viewer");
+  await mkdir(viewerDir);
   for (const [name, body] of Object.entries(VIEWER)) await writeFile(join(viewerDir, name), body);
-  // 置いてあっても、配らない file
+  // 置いてあっても、配らない file (viewerDir の中と、その 1 つ上)
   await writeFile(join(viewerDir, "secret.txt"), "配らない");
+  await writeFile(join(workDir, "outside.txt"), "配らない");
   host = await startReplayHost({ viewerDir, host: "127.0.0.1", port: 0 });
   origin = `http://127.0.0.1:${String(host.port)}`;
 });
 
 afterEach(async () => {
   await host.close();
-  await rm(viewerDir, { recursive: true, force: true });
+  await rm(workDir, { recursive: true, force: true });
 });
+
+/**
+ * path を、書いた字のまま送る。`fetch` は、送る前に `..` と `%2e%2e` を畳んでしまうので、
+ * 遡る書き方を試すには使えない。
+ */
+const statusOfRawPath = (path: string): Promise<number> =>
+  new Promise((resolve, reject) => {
+    request({ host: "127.0.0.1", port: host.port, path, method: "GET" }, (response) => {
+      response.resume();
+      resolve(response.statusCode ?? 0);
+    })
+      .on("error", reject)
+      .end();
+  });
 
 const bytesOf = async (response: Response): Promise<Uint8Array> =>
   new Uint8Array(await response.arrayBuffer());
@@ -105,6 +124,19 @@ describe("再生用の待ち受け", () => {
     expect(response.headers.get("content-range")).toBe("bytes */1000");
   });
 
+  it("読めない Range (知らない単位・範囲 2 つ) は無視して、丸ごと返す", async () => {
+    const wacz = waczOf(3);
+    const attempt = host.open(wacz);
+
+    for (const range of ["items=0-9", "bytes=0-1,5-6", "bytes=abc"]) {
+      const response = await fetch(`${origin}${attempt.waczPath}`, { headers: { range } });
+
+      expect(response.status, range).toBe(200);
+      expect(response.headers.get("content-range"), range).toBeNull();
+      expect(await bytesOf(response), range).toEqual(wacz);
+    }
+  });
+
   it("HEAD には、長さだけを答えて本体を送らない", async () => {
     const attempt = host.open(waczOf(0));
 
@@ -147,13 +179,26 @@ describe("再生用の待ち受け", () => {
     expect((await fetch(`${origin}${attempt.path}ui.js`)).status).toBe(200);
   });
 
-  it("path を遡る書き方では、配らない file に届かない", async () => {
+  it("path を遡る書き方では、viewerDir の外の file に届かない", async () => {
     const attempt = host.open(waczOf(0));
 
-    // fetch は `..` を畳むので、畳まれない形 (符号にした点) で送る
-    const response = await fetch(`${origin}${attempt.path}%2e%2e/secret.txt`);
+    // どれも、path を解いて遡る書き方なら workDir の outside.txt に着く
+    expect(await statusOfRawPath(`${attempt.path}../outside.txt`)).toBe(404);
+    expect(await statusOfRawPath(`${attempt.path}%2e%2e/outside.txt`)).toBe(404);
+    expect(await statusOfRawPath(`${attempt.path}..%2foutside.txt`)).toBe(404);
+    // 対照: 字のままの path は、その試行の file に着く
+    expect(await statusOfRawPath(`${attempt.path}ui.js`)).toBe(200);
+  });
 
-    expect(response.status).toBe(404);
+  it("path を遡る書き方では、ほかの試行の WACZ に届かない", async () => {
+    const first = host.open(waczOf(1));
+    const second = host.open(waczOf(2));
+    const viaFirst = (dots: string): string => `${first.path}${dots}${second.waczPath}`;
+
+    expect(await statusOfRawPath(viaFirst(".."))).toBe(404);
+    expect(await statusOfRawPath(viaFirst("%2e%2e"))).toBe(404);
+    // 対照: 遡らずに書けば、2 つ目の試行の WACZ に着く
+    expect(await statusOfRawPath(second.waczPath)).toBe(200);
   });
 
   it("GET と HEAD のほかは 405", async () => {
@@ -196,13 +241,25 @@ describe("parseRange", () => {
     expect(parseRange("bytes=-5000", 1000)).toEqual({ start: 0, end: 999 });
   });
 
-  it("満たせない範囲・範囲 2 つ・形の違う字は unsatisfiable", () => {
+  it("単位の字の大小は問わない", () => {
+    expect(parseRange("Bytes=10-19", 1000)).toEqual({ start: 10, end: 19 });
+    expect(parseRange("BYTES=-5", 1000)).toEqual({ start: 995, end: 999 });
+  });
+
+  it("形は正しいが、長さの外の範囲は unsatisfiable", () => {
     expect(parseRange("bytes=1000-", 1000)).toBe("unsatisfiable");
-    expect(parseRange("bytes=20-10", 1000)).toBe("unsatisfiable");
+    expect(parseRange("bytes=1000-2000", 1000)).toBe("unsatisfiable");
     expect(parseRange("bytes=-0", 1000)).toBe("unsatisfiable");
-    expect(parseRange("bytes=-", 1000)).toBe("unsatisfiable");
-    expect(parseRange("bytes=0-1,5-6", 1000)).toBe("unsatisfiable");
-    expect(parseRange("items=0-1", 1000)).toBe("unsatisfiable");
     expect(parseRange("bytes=0-", 0)).toBe("unsatisfiable");
+    expect(parseRange("bytes=-5", 0)).toBe("unsatisfiable");
+  });
+
+  it("知らない単位・範囲 2 つ・形の違う字は ignore", () => {
+    expect(parseRange("items=0-1", 1000)).toBe("ignore");
+    expect(parseRange("bytes=0-1,5-6", 1000)).toBe("ignore");
+    expect(parseRange("bytes=-", 1000)).toBe("ignore");
+    expect(parseRange("bytes=20-10", 1000)).toBe("ignore");
+    expect(parseRange("bytes=a-b", 1000)).toBe("ignore");
+    expect(parseRange("", 1000)).toBe("ignore");
   });
 });
