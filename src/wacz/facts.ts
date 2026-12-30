@@ -37,7 +37,10 @@ export interface Settle {
 export interface CaptureFacts {
   /** BrowserHive の版 (`35.7.0`)。 */
   build: string | undefined;
-  /** 撮った Chromium (`Chrome/156.0.8078.79`)。 */
+  /**
+   * 撮った Chromium (`Chrome/156.0.8078.79`)。読めない時は undefined ——
+   * 判じる側は、版が違う時と同じに「判じられない」にする (同じ版で撮ったとは言えないため)。
+   */
   browser: string | undefined;
   /** 撮ったページ。再生で開くのは、この URL と時刻。 */
   page: { url: string; date: string };

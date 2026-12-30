@@ -116,6 +116,8 @@ export interface WaczSpec {
   index?: string | undefined;
   /** 索引の行を、書く前に替える (位置をずらす など)。 */
   alterLine?: (fields: Record<string, string>, record: RecordSpec) => Record<string, string>;
+  /** 索引の行の頭に書く名を替える (既定は、レコードの名)。 */
+  indexKey?: (record: RecordSpec) => string;
   /** WARC の file を WACZ に入れない (索引は、在る事にして書く)。 */
   omitWarc?: boolean;
 }
@@ -137,7 +139,8 @@ export const makeWacz = (spec: WaczSpec = {}): Uint8Array => {
       filename: WARC_NAME,
     };
     const written = spec.alterLine?.(fields, record) ?? fields;
-    lines.push(`${record.targetUri} ${timestamp(record.date)} ${JSON.stringify(written)}`);
+    const key = spec.indexKey?.(record) ?? record.targetUri;
+    lines.push(`${key} ${timestamp(record.date)} ${JSON.stringify(written)}`);
     members.push(member);
     offset += member.length;
   }

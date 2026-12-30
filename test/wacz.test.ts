@@ -174,6 +174,90 @@ describe("stagePicture", () => {
     });
   });
 
+  // 下の 3 本は、Record-ID・長さ・本体は名指しの絵のままで、見出しの 1 つだけが違う
+  it("WARC-Type が resource でなければ record-mismatch", () => {
+    const other = { ...shotRecord(), type: "metadata" };
+
+    expect(afterLoad(makeWacz({ records: [pageRecord(), other] }))).toEqual({
+      kind: "problem",
+      problem: "record-mismatch",
+    });
+  });
+
+  it("Content-Type が image/webp でなければ record-mismatch", () => {
+    const other = { ...shotRecord(), contentType: "image/png" };
+
+    expect(afterLoad(makeWacz({ records: [pageRecord(), other] }))).toEqual({
+      kind: "problem",
+      problem: "record-mismatch",
+    });
+  });
+
+  it("レコードの名 (Target-URI) が項目の名と違えば record-mismatch", () => {
+    const otherStage = SHOT_URL.replace("after-load", "after-capture-scripts");
+    const wacz = makeWacz({
+      records: [pageRecord(), { ...shotRecord(), targetUri: otherStage }],
+      // 索引の行は、項目の名のまま (行は引けて、辿った先のレコードの名だけが違う)
+      alterLine: (fields, record) =>
+        record.targetUri === otherStage ? { ...fields, url: SHOT_URL } : fields,
+      indexKey: (record) => (record.targetUri === otherStage ? SHOT_URL : record.targetUri),
+    });
+
+    expect(afterLoad(wacz)).toEqual({ kind: "problem", problem: "record-mismatch" });
+  });
+
+  it("同じ名と秒の行が 2 本在れば、名指しの絵と確かめられた方を採る", () => {
+    const webp = fakeWebp();
+    const decoy = {
+      ...shotRecord(new Uint8Array(Buffer.alloc(64, 1))),
+      recordId: "urn:uuid:ffffffff-ffff-4fff-8fff-ffffffffffff",
+    };
+
+    const picture = afterLoad(makeWacz({ records: [pageRecord(), decoy, shotRecord(webp)] }));
+
+    expect(picture).toEqual({ kind: "picture", webp, date: SHOT_DATE });
+  });
+
+  it("索引の行の長さが 0 なら no-index-line", () => {
+    const wacz = makeWacz({
+      alterLine: (fields, record) =>
+        record.targetUri === SHOT_URL ? { ...fields, length: "0" } : fields,
+    });
+
+    expect(afterLoad(wacz)).toEqual({ kind: "problem", problem: "no-index-line" });
+  });
+
+  it("項目の時刻が UTC の ISO の形でなければ entry-invalid", () => {
+    const data = datapackage(
+      capture({
+        screenshots: [
+          {
+            stage: "after-load",
+            url: SHOT_URL,
+            date: "2026-12-26 18:35:36",
+            record: SHOT_RECORD,
+            bytes: 64,
+          },
+        ],
+      }),
+    );
+
+    expect(afterLoad(makeWacz({ datapackage: data }))).toEqual({
+      kind: "problem",
+      problem: "entry-invalid",
+    });
+  });
+
+  it("解いた物が、項目の言う長さよりずっと大きいレコードは解かない (record-mismatch)", () => {
+    // 項目は 64 byte と言うのに、レコードの本体は 1 MiB (よく縮む中身で、member は小さい)
+    const huge = shotRecord(new Uint8Array(Buffer.alloc(1024 * 1024, 0)));
+
+    expect(afterLoad(makeWacz({ records: [pageRecord(), huge] }))).toEqual({
+      kind: "problem",
+      problem: "record-mismatch",
+    });
+  });
+
   it("本体が WebP でなければ record-mismatch", () => {
     const notWebp = { ...shotRecord(new Uint8Array(Buffer.alloc(64, 1))) };
 

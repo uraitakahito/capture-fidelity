@@ -15,11 +15,14 @@ const DATAPACKAGE_PATH = "datapackage.json";
 const INDEX_PATH = "indexes/index.cdxj";
 const ARCHIVE_DIR = "archive/";
 
+/** 絵のレコードを解く時の上限は、項目が言う絵の長さに、見出しのぶんを足した値。 */
+const PICTURE_HEAD_ROOM = 64 * 1024;
+
 /**
  * 絵を辿れなかった訳 (capture-ledger が絵の在り処を記録する時の訳と、同じ名)。
  *
- *   entry-invalid    datapackage.json の項目の形が半端
- *   no-index-line    索引に、その名と時刻の行が無い
+ *   entry-invalid    datapackage.json の項目の形が半端 (欄が足りない・時刻が UTC の ISO の形でない)
+ *   no-index-line    索引に、その名と時刻の行が無い (長さ 0 の行は、無い物として扱う)
  *   warc-missing     索引が言う WARC の file が WACZ に無い
  *   out-of-bounds    索引の位置が WARC の file の外
  *   record-mismatch  位置のレコードが、名指しの絵でない (解けない・Record-ID・名・形式・長さが違う)
@@ -43,8 +46,8 @@ export type StagePicture =
 export interface Wacz {
   facts: CaptureFacts;
   index: readonly CdxjEntry[];
-  /** 索引の行が指すレコードを読む。辿れなければ RecordUnreachable を投げる。 */
-  readRecord: (entry: CdxjEntry) => WarcRecord;
+  /** 索引の行が指すレコードを読む。辿れなければ RecordUnreachable を投げる。maxBytes は、解いた後の長さの上限。 */
+  readRecord: (entry: CdxjEntry, maxBytes?: number) => WarcRecord;
   stagePicture: (stage: string) => StagePicture;
 }
 
@@ -73,8 +76,8 @@ export const openWacz = (bytes: Uint8Array): Wacz => {
         file.name === INDEX_PATH ||
         file.name.startsWith(ARCHIVE_DIR),
     });
-  } catch {
-    throw new WaczError("ZIP として開けない");
+  } catch (error) {
+    throw new WaczError("ZIP として開けない", { cause: error });
   }
 
   const datapackage = files[DATAPACKAGE_PATH];
@@ -91,7 +94,7 @@ export const openWacz = (bytes: Uint8Array): Wacz => {
     throw error;
   }
 
-  const readRecord = (entry: CdxjEntry): WarcRecord => {
+  const readRecord = (entry: CdxjEntry, maxBytes?: number): WarcRecord => {
     const warc = files[`${ARCHIVE_DIR}${entry.filename}`];
     if (warc === undefined) throw new RecordUnreachable("warc-missing");
     if (entry.length === 0 || entry.offset + entry.length > warc.length) {
@@ -99,7 +102,7 @@ export const openWacz = (bytes: Uint8Array): Wacz => {
     }
     try {
       return parseWarcRecord(
-        gunzipMember(warc.subarray(entry.offset, entry.offset + entry.length)),
+        gunzipMember(warc.subarray(entry.offset, entry.offset + entry.length), maxBytes),
       );
     } catch (error) {
       if (error instanceof WarcError) throw new RecordUnreachable("record-mismatch");
@@ -114,25 +117,32 @@ export const openWacz = (bytes: Uint8Array): Wacz => {
     if (entry.kind === "invalid") return { kind: "problem", problem: "entry-invalid" };
 
     const timestamp = timestampOf(entry.date);
-    const line = index.find((item) => item.url === entry.url && item.timestamp === timestamp);
-    if (line === undefined) return { kind: "problem", problem: "no-index-line" };
-
-    let record: WarcRecord;
-    try {
-      record = readRecord(line);
-    } catch (error) {
-      if (error instanceof RecordUnreachable) return { kind: "problem", problem: error.problem };
-      throw error;
+    if (timestamp === undefined) return { kind: "problem", problem: "entry-invalid" };
+    // 同じ名と秒の行が 2 本在っても、名指しの絵と確かめられた行を採る (capture-ledger の辿り方と同じ)
+    const lines = index.filter(
+      (item) => item.url === entry.url && item.timestamp === timestamp && item.length > 0,
+    );
+    let problem: PictureProblem = "no-index-line";
+    for (const line of lines) {
+      let record: WarcRecord;
+      try {
+        record = readRecord(line, entry.bytes + PICTURE_HEAD_ROOM);
+      } catch (error) {
+        if (!(error instanceof RecordUnreachable)) throw error;
+        problem = error.problem;
+        continue;
+      }
+      const named =
+        record.headers.get("warc-type") === "resource" &&
+        record.headers.get("warc-record-id") === `<${entry.record}>` &&
+        record.headers.get("warc-target-uri") === entry.url &&
+        record.headers.get("content-type") === "image/webp" &&
+        record.body.length === entry.bytes &&
+        isWebp(record.body);
+      if (named) return { kind: "picture", webp: record.body, date: entry.date };
+      problem = "record-mismatch";
     }
-    const named =
-      record.headers.get("warc-type") === "resource" &&
-      record.headers.get("warc-record-id") === `<${entry.record}>` &&
-      record.headers.get("warc-target-uri") === entry.url &&
-      record.headers.get("content-type") === "image/webp" &&
-      record.body.length === entry.bytes &&
-      isWebp(record.body);
-    if (!named) return { kind: "problem", problem: "record-mismatch" };
-    return { kind: "picture", webp: record.body, date: entry.date };
+    return { kind: "problem", problem };
   };
 
   return { facts, index, readRecord, stagePicture };

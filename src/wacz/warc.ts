@@ -20,12 +20,15 @@ export interface WarcRecord {
 
 const CRLF_CRLF = Buffer.from("\r\n\r\n");
 
-/** gzip の member 1 つを解く。 */
-export const gunzipMember = (member: Uint8Array): Uint8Array => {
+/** 解いた後の長さの、既定の上限。絵 1 枚と見出しには、十分に大きい。 */
+export const RECORD_MAX_BYTES = 64 * 1024 * 1024;
+
+/** gzip の member 1 つを解く。解いた物が maxBytes を超えるなら、解かずに断る (小さな member が大きく膨らむ形を止める)。 */
+export const gunzipMember = (member: Uint8Array, maxBytes = RECORD_MAX_BYTES): Uint8Array => {
   try {
-    return gunzipSync(member);
+    return gunzipSync(member, { maxOutputLength: maxBytes });
   } catch {
-    throw new WarcError("gzip として解けない");
+    throw new WarcError("gzip として解けない (か、解いた物が上限を超える)");
   }
 };
 

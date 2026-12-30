@@ -47,6 +47,13 @@ describe("gunzipMember", () => {
     expect(Buffer.from(bytes).toString("utf8")).toBe("中身");
   });
 
+  it("解いた物が上限を超えるなら断る", () => {
+    const member = gzipSync(Buffer.alloc(4096, 0));
+
+    expect(() => gunzipMember(member, 1024)).toThrow(WarcError);
+    expect(gunzipMember(member, 4096)).toHaveLength(4096);
+  });
+
   it("gzip でない物は断る", () => {
     expect(() => gunzipMember(Buffer.from("gzip ではない"))).toThrow(WarcError);
   });
