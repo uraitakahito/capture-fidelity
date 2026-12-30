@@ -1,0 +1,139 @@
+/**
+ * WACZ 1 本を開いて、撮った時の事・索引・レコード・撮った時の絵を読む。
+ *
+ * WACZ は ZIP。開く時に読むのは `datapackage.json`・`indexes/index.cdxj`・`archive/` の下の WARC だけ。
+ * 絵は、`datapackage.json` の項目 → 索引の行 → WARC のレコード、の順に辿り、辿った先が名指しの絵かを
+ * 確かめてから返す (Record-ID・名・形式・長さ)。合わなければ、絵を返さずに訳を返す ——
+ * 違う絵と比べるより、比べられないと言うほうがよい。
+ */
+import { unzipSync } from "fflate";
+import { type CdxjEntry, CdxjError, parseCdxj, timestampOf } from "./cdxj.js";
+import { type CaptureFacts, readCaptureFacts, WaczError } from "./facts.js";
+import { gunzipMember, parseWarcRecord, WarcError, type WarcRecord } from "./warc.js";
+
+const DATAPACKAGE_PATH = "datapackage.json";
+const INDEX_PATH = "indexes/index.cdxj";
+const ARCHIVE_DIR = "archive/";
+
+/**
+ * 絵を辿れなかった訳 (capture-ledger が絵の在り処を記録する時の訳と、同じ名)。
+ *
+ *   entry-invalid    datapackage.json の項目の形が半端
+ *   no-index-line    索引に、その名と時刻の行が無い
+ *   warc-missing     索引が言う WARC の file が WACZ に無い
+ *   out-of-bounds    索引の位置が WARC の file の外
+ *   record-mismatch  位置のレコードが、名指しの絵でない (解けない・Record-ID・名・形式・長さが違う)
+ */
+export type PictureProblem =
+  "entry-invalid" | "no-index-line" | "warc-missing" | "out-of-bounds" | "record-mismatch";
+
+/**
+ * ある時点の、撮った時の絵。
+ * - picture: 絵 (WebP)
+ * - skipped: BrowserHive が残さなかった (訳つき)
+ * - none: その時点の項目が、datapackage.json に無い
+ * - problem: 項目は在るのに、絵を辿れなかった
+ */
+export type StagePicture =
+  | { kind: "picture"; webp: Uint8Array; date: string }
+  | { kind: "skipped"; reason: string }
+  | { kind: "none" }
+  | { kind: "problem"; problem: PictureProblem };
+
+export interface Wacz {
+  facts: CaptureFacts;
+  index: readonly CdxjEntry[];
+  /** 索引の行が指すレコードを読む。辿れなければ RecordUnreachable を投げる。 */
+  readRecord: (entry: CdxjEntry) => WarcRecord;
+  stagePicture: (stage: string) => StagePicture;
+}
+
+/** 索引の行が指すレコードを読めなかった。 */
+export class RecordUnreachable extends Error {
+  override name = "RecordUnreachable";
+  constructor(readonly problem: "warc-missing" | "out-of-bounds" | "record-mismatch") {
+    super(`レコードを読めない (${problem})`);
+  }
+}
+
+/** WebP の入れ物の頭 (`RIFF` … `WEBP`) か。中の画素までは見ない。 */
+export const isWebp = (bytes: Uint8Array): boolean =>
+  bytes.length >= 12 &&
+  Buffer.from(bytes.subarray(0, 4)).toString("latin1") === "RIFF" &&
+  Buffer.from(bytes.subarray(8, 12)).toString("latin1") === "WEBP";
+
+const decode = (bytes: Uint8Array): string => Buffer.from(bytes).toString("utf8");
+
+export const openWacz = (bytes: Uint8Array): Wacz => {
+  let files: Record<string, Uint8Array>;
+  try {
+    files = unzipSync(bytes, {
+      filter: (file) =>
+        file.name === DATAPACKAGE_PATH ||
+        file.name === INDEX_PATH ||
+        file.name.startsWith(ARCHIVE_DIR),
+    });
+  } catch {
+    throw new WaczError("ZIP として開けない");
+  }
+
+  const datapackage = files[DATAPACKAGE_PATH];
+  if (datapackage === undefined) throw new WaczError("WACZ に datapackage.json が無い");
+  const facts = readCaptureFacts(decode(datapackage));
+
+  const indexFile = files[INDEX_PATH];
+  if (indexFile === undefined) throw new WaczError(`WACZ に ${INDEX_PATH} が無い`);
+  let index: CdxjEntry[];
+  try {
+    index = parseCdxj(decode(indexFile));
+  } catch (error) {
+    if (error instanceof CdxjError) throw new WaczError(error.message);
+    throw error;
+  }
+
+  const readRecord = (entry: CdxjEntry): WarcRecord => {
+    const warc = files[`${ARCHIVE_DIR}${entry.filename}`];
+    if (warc === undefined) throw new RecordUnreachable("warc-missing");
+    if (entry.length === 0 || entry.offset + entry.length > warc.length) {
+      throw new RecordUnreachable("out-of-bounds");
+    }
+    try {
+      return parseWarcRecord(
+        gunzipMember(warc.subarray(entry.offset, entry.offset + entry.length)),
+      );
+    } catch (error) {
+      if (error instanceof WarcError) throw new RecordUnreachable("record-mismatch");
+      throw error;
+    }
+  };
+
+  const stagePicture = (stage: string): StagePicture => {
+    const entry = facts.screenshots.find((item) => item.stage === stage);
+    if (entry === undefined) return { kind: "none" };
+    if (entry.kind === "skipped") return { kind: "skipped", reason: entry.reason };
+    if (entry.kind === "invalid") return { kind: "problem", problem: "entry-invalid" };
+
+    const timestamp = timestampOf(entry.date);
+    const line = index.find((item) => item.url === entry.url && item.timestamp === timestamp);
+    if (line === undefined) return { kind: "problem", problem: "no-index-line" };
+
+    let record: WarcRecord;
+    try {
+      record = readRecord(line);
+    } catch (error) {
+      if (error instanceof RecordUnreachable) return { kind: "problem", problem: error.problem };
+      throw error;
+    }
+    const named =
+      record.headers.get("warc-type") === "resource" &&
+      record.headers.get("warc-record-id") === `<${entry.record}>` &&
+      record.headers.get("warc-target-uri") === entry.url &&
+      record.headers.get("content-type") === "image/webp" &&
+      record.body.length === entry.bytes &&
+      isWebp(record.body);
+    if (!named) return { kind: "problem", problem: "record-mismatch" };
+    return { kind: "picture", webp: record.body, date: entry.date };
+  };
+
+  return { facts, index, readRecord, stagePicture };
+};
