@@ -17,6 +17,9 @@
     "## viewer:* は build してから",
     "viewer:fetch・viewer:update は dist/ の main.js を呼ぶので、先に build する (script の頭に書いてある)。",
     "",
+    "## fflate",
+    "WACZ (ZIP) を開く (src/wacz/wacz.ts)。試験は、作り物の WACZ を組むのにも使う。gzip は node の zlib で解く。",
+    "",
     "## sharp",
     "絵の file (WebP・PNG) を画素の並びに開き、違いの絵を WebP に書く (src/compare/image.ts だけが使う)。",
     "platform ごとの binary は optionalDependencies の package で入り、install の script は要らない。",
@@ -57,6 +60,7 @@
     "vitest": "^5.0.3"
   },
   "dependencies": {
+    "fflate": "^0.8.4",
     "sharp": "^0.35.6"
   }
 }

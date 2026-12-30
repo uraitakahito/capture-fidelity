@@ -3,8 +3,10 @@
 Checks how faithfully an archived page replays, by comparing the replay with the screenshot taken at capture time. Part of Web Capture.
 
 > [!NOTE]
-> Work in progress. So far this repository only holds the project skeleton and the code that
-> downloads the viewer it will replay archives with.
+> Work in progress. So far this repository holds the project skeleton, the code that downloads
+> the viewer it will replay archives with, the code that reads a WACZ file (what was captured, and
+> the screenshot taken at capture time), and the code that compares the pixels of two screenshots.
+> It does not replay anything yet, so there is nothing to run end to end.
 
 ## Development
 
