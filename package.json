@@ -17,6 +17,9 @@
     "## viewer:* は build してから",
     "viewer:fetch・viewer:update は dist/ の main.js を呼ぶので、先に build する (script の頭に書いてある)。",
     "",
+    "## fflate",
+    "WACZ (ZIP) を開く (src/wacz/wacz.ts)。試験は、作り物の WACZ を組むのにも使う。gzip は node の zlib で解く。",
+    "",
     "## pnpm の版",
     "packageManager が唯一の出どころ。CI (pnpm/action-setup) もここから読む。"
   ],
@@ -51,5 +54,8 @@
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.74.0",
     "vitest": "^5.0.3"
+  },
+  "dependencies": {
+    "fflate": "^0.8.4"
   }
 }
