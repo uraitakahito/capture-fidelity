@@ -40,7 +40,53 @@ const leftoversIn = async (
   return { workers, databases };
 };
 
+/**
+ * Chromium に在る context の id (どの繋ぎが作った物も)。puppeteer の `browserContexts()` は、自分の
+ * 繋ぎで作った物しか持たないので、再生の部品 (別の繋ぎ) が作った context は、CDP に聞く。
+ */
+const contextIds = async (): Promise<string[]> => {
+  const session = await browser.target().createCDPSession();
+  try {
+    const { browserContextIds } = await session.send("Target.getBrowserContexts");
+    return [...browserContextIds].sort();
+  } finally {
+    await session.detach();
+  }
+};
+
+/** 再生用の待ち受けの origin を開いている target (ページ・枠・worker)。どの context の物も。 */
+const replayTargets = async (): Promise<string[]> => {
+  const session = await browser.target().createCDPSession();
+  try {
+    const { targetInfos } = await session.send("Target.getTargets");
+    return targetInfos
+      .filter((target) => target.url.startsWith(replayOrigin(stack().address)))
+      .map((target) => `${target.type} ${target.url}`);
+  } finally {
+    await session.detach();
+  }
+};
+
 describe("試行の隔て", () => {
+  it("対照: ほかの繋ぎが作って閉じていない context は、数に出る", async () => {
+    const before = await contextIds();
+    const other = await puppeteer.connect({
+      browserURL: stack().cdp.isolated,
+      defaultViewport: null,
+    });
+    try {
+      const context = await other.createBrowserContext();
+
+      // 出なければ、下の「再生の後に、context が残っていない」は、見えていないだけになる
+      expect(await contextIds()).toHaveLength(before.length + 1);
+
+      await context.close();
+      expect(await contextIds()).toEqual(before);
+    } finally {
+      await other.disconnect();
+    }
+  });
+
   it("対照: 同じ context の中では、前の再生の service worker と IndexedDB が見える", async () => {
     const wacz = await fixture("static");
     const { page: captured } = openWacz(wacz).facts;
@@ -70,8 +116,8 @@ describe("試行の隔て", () => {
     }
   });
 
-  it("2 つの試行を続けて流しても、前の試行の物は残らない", async () => {
-    const contextsBefore = browser.browserContexts().length;
+  it("試行を続けて流しても、前の試行の context も、そのページや worker も残らない", async () => {
+    const contextsBefore = await contextIds();
 
     const first = await checkWacz(await fixture("static"), replayer, STRICT);
     const second = await checkWacz(await fixture("video"), replayer, STRICT);
@@ -81,14 +127,19 @@ describe("試行の隔て", () => {
     expect(first.report.verdict).toEqual({ verdict: "same" });
     expect(second.report.numbers).toBeDefined();
     expect(third.report.verdict).toEqual({ verdict: "same" });
-    // 試行の context は、閉じてある
-    expect(browser.browserContexts()).toHaveLength(contextsBefore);
-    // 新しい context からは、前の試行の service worker も IndexedDB も見えない
-    const context = await browser.createBrowserContext();
-    try {
-      expect(await leftoversIn(context)).toEqual({ workers: 0, databases: [] });
-    } finally {
-      await context.close();
+    // 試行の context は、どれも閉じてある (service worker と IndexedDB は、context と一緒に消える)
+    expect(await contextIds()).toEqual(contextsBefore);
+    // 再生用の待ち受けの origin を開いたままの物は、どの context にも無い (片付けが済むのを、少し待つ)
+    let targets = await replayTargets();
+    for (let i = 0; i < 20 && targets.length > 0; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      targets = await replayTargets();
     }
+    expect(targets).toEqual([]);
+    // 再生の部品は、既定の context を使っていない (そこには、何も残っていない)
+    expect(await leftoversIn(browser.defaultBrowserContext())).toEqual({
+      workers: 0,
+      databases: [],
+    });
   });
 });

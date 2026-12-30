@@ -15,6 +15,11 @@
  */
 
 export interface NetLogFindings {
+  /**
+   * Chromium が、名前を引く所に問うた host (cache だけを見る問いを含む。引いたとは限らない)。
+   * 「log が、その時点まで書かれている・出来事を読めている」の印に使う。
+   */
+  asked: string[];
   /** Chromium が引こうとした名前 (scheme・port・終わりの点を除いた host)。 */
   resolved: string[];
   /** UDP を送った宛先 (`address:port`)。 */
@@ -28,6 +33,8 @@ interface NetLogEvent {
 
 const EVENTS_MARK = '"events": [';
 
+/** 名前を引く所への問い。cache だけを見る問いも、これで載る。params に host が載る。 */
+const RESOLVE_REQUEST = "HOST_RESOLVER_MANAGER_REQUEST";
 /** 名前を引く仕事。params に host (`scheme://host:port` の字か、{ host, port } の組) が載る。 */
 const RESOLVE_JOB = "HOST_RESOLVER_MANAGER_JOB";
 /** resolver への問い合わせ。params の qname に、名前が載る。 */
@@ -60,12 +67,19 @@ export const readNetLog = (text: string): NetLogFindings => {
   const constants = (
     JSON.parse(`${head}}`) as { constants: { logEventTypes: Record<string, number> } }
   ).constants;
-  const typeOf = (name: string): number | undefined => constants.logEventTypes[name];
+  // 出来事の名が、この Chromium の定数に無ければ断る (名が替わった log を「何も無かった」と読まない)
+  const typeOf = (name: string): number => {
+    const type = constants.logEventTypes[name];
+    if (type === undefined) throw new Error(`net-log の定数に、出来事の名が無い: ${name}`);
+    return type;
+  };
+  const resolveRequest = typeOf(RESOLVE_REQUEST);
   const resolveJob = typeOf(RESOLVE_JOB);
   const dnsQuery = typeOf(DNS_QUERY);
   const udpSent = typeOf(UDP_SENT);
   const udpConnect = typeOf(UDP_CONNECT);
 
+  const asked = new Set<string>();
   const resolved = new Set<string>();
   const sent = new Set<string>();
   /** socket (source の id) → 繋いだ宛先。送った宛先が出来事に載らない時に使う。 */
@@ -81,9 +95,9 @@ export const readNetLog = (text: string): NetLogFindings => {
       continue;
     }
     const params = event.params ?? {};
-    if (event.type === resolveJob) {
+    if (event.type === resolveRequest || event.type === resolveJob) {
       const host = hostOf(params);
-      if (host !== undefined) resolved.add(host);
+      if (host !== undefined) (event.type === resolveJob ? resolved : asked).add(host);
     }
     const qname = params["qname"];
     if (event.type === dnsQuery && typeof qname === "string") resolved.add(bareHost(qname));
@@ -105,5 +119,5 @@ export const readNetLog = (text: string): NetLogFindings => {
       sent.add(to ?? "unknown");
     }
   }
-  return { resolved: [...resolved].sort(), udpSent: [...sent].sort() };
+  return { asked: [...asked].sort(), resolved: [...resolved].sort(), udpSent: [...sent].sort() };
 };

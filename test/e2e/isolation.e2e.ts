@@ -52,6 +52,8 @@ const openIn = async (
 
 /** 見本のページ (test/fixtures/pages/egress) が、名前で繋ごうとする先。 */
 const EGRESS_NAME = "fidelity-egress.example.test";
+/** 試験が、net-log に印を残すために開く名前 (存在しない)。 */
+const MARKER_NAME = "fidelity-marker.example.test";
 
 describe("network", () => {
   it("旗の無い Chromium からも、外へは届かない (届くのは host だけ)", async () => {
@@ -196,9 +198,10 @@ describe("外へ繋ごうとするページの再生", () => {
     );
 
     // 届かない・引かないなら、下の試験は「ページが繋ごうとしなかった」のと区別できない
-    expect(hits.length).toBeGreaterThan(0);
+    // ビューアを抜けるのは、WebRTC の UDP と、名前の問い合わせ
+    expect(hits).toContain("udp");
+    expect(log.udpSent).toContain(`${stack().address.host}:18514`);
     expect(log.resolved).toContain(EGRESS_NAME);
-    expect(log.udpSent.length).toBeGreaterThan(0);
   });
 
   it("外へ出られない形の Chromium では、受け側に 1 つも届かず、名前も引かず、UDP も送らない", async () => {
@@ -208,16 +211,24 @@ describe("外へ繋ごうとするページの再生", () => {
       const result = await checkWacz(await fixture("egress"), replayer, STRICT);
       // 再生そのものは出来ている (絵を比べる所まで進んだ)
       expect(result.report.numbers).toBeDefined();
-      console.log(
-        `外へ出そうとした要求 (再生の部品が見た物): ${JSON.stringify(result.report.replay?.outside)}`,
-      );
+      // ページは、名前で繋ごうとした (ビューアが、記録に無いと答えた要求に、その名前が在る)
+      const failed = result.report.replay?.requests.failed.map((item) => item.url) ?? [];
+      expect(failed.some((url) => url.includes(EGRESS_NAME))).toBe(true);
       // 遅れて届く物を待つ
       await new Promise((resolve) => setTimeout(resolve, 3_000));
     } finally {
       await replayer.close();
     }
-    const log = await netLogOf("isolated");
+    // 同じ log の中の対照: 再生の後に、印の名前を開く。その問いが log に載るまで待ってから読む
+    // (log が、再生の所まで書かれている事と、この log の出来事を読めている事を、同じ log で見る)
+    await openIn("isolated", [`http://${MARKER_NAME}/`]);
+    let log = await netLogOf("isolated");
+    for (let i = 0; i < 30 && !log.asked.includes(MARKER_NAME); i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      log = await netLogOf("isolated");
+    }
 
+    expect(log.asked).toContain(MARKER_NAME);
     expect(hits).toEqual([]);
     expect(log.resolved).toEqual([]);
     expect(log.udpSent).toEqual([]);

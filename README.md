@@ -25,12 +25,10 @@ The result is one of:
 | Differs      | `differs`        | The replay does not match, or the viewer could not find the page in the archive.                                                                      |
 | Undetermined | `undetermined`   | The two cannot be compared: there is no screenshot from capture time, the Chromium version differs, the replay failed, or too much of the page moves. |
 
-A WACZ with no screenshot from capture time, a different Chromium version or no record of how the
-capture waited is not replayed at all.
-
-A capture taken at a device pixel ratio other than 1 is Undetermined for now: the screenshot
-BrowserHive keeps is still the size of the viewport, and the replay is not yet photographed the
-same way.
+A WACZ with no screenshot from capture time, a different Chromium version, no record of how the
+capture waited, or a device pixel ratio other than 1 is not replayed at all. The last one is a
+limit of the comparison, for now: the screenshot BrowserHive keeps is the size of the viewport
+whatever the device pixel ratio, and the replay is not yet photographed the same way.
 
 ## Running a fidelity check
 

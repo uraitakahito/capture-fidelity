@@ -24,6 +24,7 @@ describe("readNetLog", () => {
     );
 
     expect(found.resolved).toEqual(["a.example.test", "b.example.test", "c.example.test"]);
+    expect(found.asked).toEqual([]);
     expect(found.udpSent).toEqual([]);
   });
 
@@ -37,6 +38,8 @@ describe("readNetLog", () => {
     );
 
     expect(found.resolved).toEqual([]);
+    // 問うた事は、別の欄に残る (log が書かれている事の印に使う)
+    expect(found.asked).toEqual(["a.example.test"]);
   });
 
   it("UDP を送った宛先を読む (出来事に宛先が無ければ、その socket が繋いだ宛先)", () => {
@@ -65,7 +68,13 @@ describe("readNetLog", () => {
       `${log({ type: 9, params: { url: "http://a.example.test/" }, source: { id: 1 } })}\n{"type": 4, "params": {"host": "cut.exam`,
     );
 
-    expect(found).toEqual({ resolved: [], udpSent: [] });
+    expect(found).toEqual({ asked: [], resolved: [], udpSent: [] });
+  });
+
+  it("出来事の名が定数に無い log は断る (名が替わった時に、黙って 0 と読まない)", () => {
+    const head = HEAD.replace('"DNS_TRANSACTION_QUERY": 5, ', "");
+
+    expect(() => readNetLog(head)).toThrow("出来事の名が無い: DNS_TRANSACTION_QUERY");
   });
 
   it("頭 (定数) の無い字は断る (空の log を「何も無かった」と読まない)", () => {
