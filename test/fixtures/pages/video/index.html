@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>capture-fidelity fixture: video at the top</title>
+    <style>
+      body {
+        margin: 0;
+        font-family: sans-serif;
+        background: #f4f1ea;
+        color: #1d2733;
+      }
+      video {
+        display: block;
+        width: 1280px;
+        height: 400px;
+        background: #000;
+        object-fit: fill;
+      }
+      main {
+        padding: 32px 48px;
+      }
+      h1 {
+        margin: 0 0 12px;
+        font-size: 32px;
+      }
+      p {
+        margin: 0;
+        font-size: 18px;
+      }
+    </style>
+  </head>
+  <body>
+    <video src="clip.webm" autoplay muted loop playsinline></video>
+    <main>
+      <h1>Video fixture</h1>
+      <p>The video above keeps moving. The text below it does not.</p>
+    </main>
+  </body>
+</html>

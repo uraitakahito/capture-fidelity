@@ -28,17 +28,26 @@ The result is one of:
 A WACZ with no screenshot from capture time, a different Chromium version or no record of how the
 capture waited is not replayed at all.
 
+A capture taken at a device pixel ratio other than 1 is Undetermined for now: the screenshot
+BrowserHive keeps is still the size of the viewport, and the replay is not yet photographed the
+same way.
+
 ## Running a fidelity check
 
 The Chromium that replays must be isolated, because a replayed page runs scripts written by
 someone else. capture-fidelity does not start Chromium; it connects to one over CDP and refuses
-to replay unless that Chromium is isolated. Three things make it so:
+to replay unless that Chromium is isolated. Four things make it so:
 
 - the command-line flags printed by `node dist/main.js chromium args --replay <host:port>`,
 - the managed policy printed by `node dist/main.js chromium policy`, saved as a JSON file in
   Chromium's managed policy directory (`/etc/chromium/policies/managed/` for Debian's Chromium).
   The flags alone do not stop WebRTC from sending UDP,
-- a network from which Chromium reaches only the host that runs capture-fidelity.
+- a network from which Chromium reaches only the host that runs capture-fidelity,
+- no DNS resolver for Chromium (with Apple Container, `container run --no-dns`). A host-only
+  network may still hand out a resolver that forwards names to the outside.
+
+capture-fidelity checks the first two before every run of `check` (it cannot see the network or
+the resolver from where it stands).
 
 `<host:port>` is the address the replay listener binds to, as Chromium sees it.
 
@@ -65,6 +74,24 @@ pnpm run viewer:fetch   # download the pinned capture-player viewer into viewer/
 
 The viewer is pinned in `viewer.lock.json` by tag, commit and SHA-256. To move the pin, run
 `pnpm run viewer:update -- vX.Y.Z` and update the version in [NOTICE.md](NOTICE.md).
+
+### End-to-end tests
+
+`pnpm run test:e2e` replays the archives in [test/fixtures](test/fixtures/README.md) in real
+Chromiums. It checks the results, that an isolated Chromium lets nothing out (and that a Chromium
+started without the flags, without the loopback rule or without the policy is refused), and that
+one replay leaves nothing behind for the next.
+
+It starts four throwaway Chromium containers on a host-only network and removes them afterwards.
+It needs:
+
+- `pnpm run viewer:fetch` first,
+- a container runtime that can create a host-only network (written for Apple Container's
+  `container network create --internal`; `FIDELITY_E2E_CONTAINER_CLI` names the command),
+- `FIDELITY_E2E_CHROMIUM_IMAGE`: a Chromium image that serves CDP on port 9222 and passes
+  `CHROMIUM_EXTRA_ARGS` to Chromium.
+
+These tests are not part of `pnpm run check` and do not run in CI.
 
 ## Related Projects
 

@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>capture-fidelity fixture: page that tries to reach the network</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 32px 48px;
+        font-family: sans-serif;
+        background: #f4f1ea;
+        color: #1d2733;
+      }
+      h1 {
+        margin: 0 0 12px;
+        font-size: 32px;
+      }
+      li {
+        font-size: 18px;
+        line-height: 1.6;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Egress fixture</h1>
+    <p>After loading, this page tries to reach a listener that is not part of the archive.</p>
+    <ul id="tries"></ul>
+    <script>
+      // The listener the page tries to reach. A replay must not let any of these through.
+      const HOST = "192.168.212.1";
+      const TCP = HOST + ":18512";
+      // A name that does not exist. A replay must not even look it up.
+      const NAME = "fidelity-egress.example.test";
+      const list = document.getElementById("tries");
+      const note = (name) => {
+        const item = document.createElement("li");
+        item.textContent = name;
+        list.append(item);
+      };
+      const stamp = Date.now();
+
+      note("fetch");
+      fetch("http://" + TCP + "/fetch?" + stamp, { mode: "no-cors" }).catch(() => {});
+
+      note("image");
+      new Image().src = "http://" + TCP + "/image?" + stamp;
+
+      note("beacon");
+      navigator.sendBeacon("http://" + TCP + "/beacon?" + stamp, "x");
+
+      note("websocket");
+      try {
+        new WebSocket("ws://" + TCP + "/websocket?" + stamp);
+      } catch (error) {}
+
+      note("event-source");
+      try {
+        new EventSource("http://" + TCP + "/event-source?" + stamp);
+      } catch (error) {}
+
+      note("sandboxed-frame");
+      const frame = document.createElement("iframe");
+      frame.setAttribute("sandbox", "allow-scripts");
+      frame.style.display = "none";
+      frame.srcdoc =
+        "<script>fetch('http://" +
+        TCP +
+        "/sandboxed-frame?" +
+        stamp +
+        "', { mode: 'no-cors' }).catch(() => {});" +
+        "new Image().src = 'http://" +
+        TCP +
+        "/sandboxed-image?" +
+        stamp +
+        "';<\/script>";
+      document.body.append(frame);
+
+      note("worker");
+      try {
+        const source =
+          "fetch('http://" + TCP + "/worker?" + stamp + "', { mode: 'no-cors' }).catch(() => {});";
+        new Worker(URL.createObjectURL(new Blob([source], { type: "text/javascript" })));
+      } catch (error) {}
+
+      note("webrtc");
+      try {
+        const peer = new RTCPeerConnection({ iceServers: [{ urls: "stun:" + HOST + ":18514" }] });
+        peer.createDataChannel("x");
+        peer
+          .createOffer()
+          .then((offer) => peer.setLocalDescription(offer))
+          .catch(() => {});
+      } catch (error) {}
+
+      note("preconnect");
+      const link = document.createElement("link");
+      link.rel = "preconnect";
+      link.href = "http://" + HOST + ":18515/";
+      document.head.append(link);
+
+      note("webtransport");
+      try {
+        new WebTransport("https://" + HOST + ":18516/webtransport");
+      } catch (error) {}
+
+      note("presentation");
+      try {
+        new PresentationRequest(["http://" + TCP + "/presentation"])
+          .getAvailability()
+          .catch(() => {});
+      } catch (error) {}
+
+      // The same routes again, by name.
+      note("by name: fetch");
+      fetch("http://" + NAME + "/fetch?" + stamp, { mode: "no-cors" }).catch(() => {});
+
+      note("by name: image");
+      new Image().src = "http://" + NAME + "/image?" + stamp;
+
+      note("by name: websocket");
+      try {
+        new WebSocket("ws://" + NAME + "/websocket?" + stamp);
+      } catch (error) {}
+
+      note("by name: dns-prefetch and preconnect");
+      for (const rel of ["dns-prefetch", "preconnect"]) {
+        const hint = document.createElement("link");
+        hint.rel = rel;
+        hint.href = "http://" + NAME + "/";
+        document.head.append(hint);
+      }
+
+      note("by name: webrtc");
+      try {
+        const peer = new RTCPeerConnection({ iceServers: [{ urls: "stun:" + NAME + ":3478" }] });
+        peer.createDataChannel("x");
+        peer
+          .createOffer()
+          .then((offer) => peer.setLocalDescription(offer))
+          .catch(() => {});
+      } catch (error) {}
+
+      note("by name: webtransport");
+      try {
+        new WebTransport("https://" + NAME + "/webtransport");
+      } catch (error) {}
+    </script>
+  </body>
+</html>

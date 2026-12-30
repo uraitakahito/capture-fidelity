@@ -16,12 +16,14 @@
  * - 再生用の待ち受けは http。service worker は安全な origin でしか動かないので、その origin だけを
  *   安全として扱わせる。
  *
- * まだ確かめていない道: 名前を引く問い合わせ (DNS)。proxy を通る要求は名前を引かないが、Chromium が
- * 自分で名前を引く所 (先引き・WebRTC の候補集めなど) が残っていないか、network の resolver が外へ
- * 回さないかは、本物の Chromium に当てる試験で見る。`--dns-prefetch-disable` が効くかも、そこで見る。
+ * 名前を引く問い合わせ (DNS) も、この形では出ない (本物の Chromium に当てる試験 test/e2e/isolation.e2e.ts が、
+ * Chromium の net-log で見る)。旗の無い Chromium は、ページの名前のほかに、自分の用事 (更新の確かめなど) でも
+ * resolver に問い合わせる。旗を付けると、どれも proxy に回って、引く仕事そのものが作られない。
  *
- * 外へ出られない形は、3 つで出来ている: この旗・管理の policy の file・外へ出られない network
- * (host だけに届く)。旗と policy が効いているかは、再生の前に確かめる (replayer.ts の assertIsolated)。
+ * 外へ出られない形は、4 つで出来ている: この旗・管理の policy の file・外へ出られない network
+ * (host だけに届く)・resolver を渡さない事 (network が resolver を持つと、そこが名前を外へ回しうる)。
+ * 旗と policy が効いているかは、再生の前に確かめる (replayer.ts の assertIsolated)。network と resolver は、
+ * Chromium を起こす側の持ち物で、この部品からは確かめられない。
  */
 
 /** Chromium から見た、再生用の待ち受けの住所。 */
