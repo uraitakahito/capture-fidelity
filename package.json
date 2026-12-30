@@ -17,6 +17,10 @@
     "## viewer:* は build してから",
     "viewer:fetch・viewer:update は dist/ の main.js を呼ぶので、先に build する (script の頭に書いてある)。",
     "",
+    "## sharp",
+    "絵の file (WebP・PNG) を画素の並びに開き、違いの絵を WebP に書く (src/compare/image.ts だけが使う)。",
+    "platform ごとの binary は optionalDependencies の package で入り、install の script は要らない。",
+    "",
     "## pnpm の版",
     "packageManager が唯一の出どころ。CI (pnpm/action-setup) もここから読む。"
   ],
@@ -51,5 +55,8 @@
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.74.0",
     "vitest": "^5.0.3"
+  },
+  "dependencies": {
+    "sharp": "^0.35.6"
   }
 }
