@@ -1,4 +1,4 @@
-import { copyFile, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -142,6 +142,46 @@ describe("fetchViewer", () => {
     expect(await readFile(join(out, "index.html"), "utf8")).toBe(contents()["index.html"]);
     // 隣に、作りかけの folder も、退けた前の folder も残っていない
     expect(await readdir(work)).toEqual(["viewer"]);
+  });
+
+  it("入れ替えが落ちたら、前に置いた物を戻す", async () => {
+    await leaveOldViewer();
+    const { archive, lock } = await makeBundle();
+    const release = fakeRelease(archive);
+    let renamed = 0;
+    release.rename = async (from, to) => {
+      renamed += 1;
+      // 1 度目 = 前の物を退ける・2 度目 = 新しい物を置く (ここで落とす)・3 度目 = 前の物を戻す
+      if (renamed === 2) throw new Error("EPERM: 置けない (試験が投げた)");
+      await rename(from, to);
+    };
+
+    await expect(fetchViewer(lock, out, release)).rejects.toThrow(/EPERM/);
+
+    expect(renamed).toBe(3);
+    expect(await readFile(join(out, "ui.js"), "utf8")).toBe("console.log('old');");
+    expect(await readdir(work)).toEqual(["viewer"]);
+  });
+
+  it("入れ替えも、戻すのも落ちたら、退けた前の物を消さずに残し、在り処を言う", async () => {
+    await leaveOldViewer();
+    const { archive, lock } = await makeBundle();
+    const release = fakeRelease(archive);
+    let renamed = 0;
+    release.rename = async (from, to) => {
+      renamed += 1;
+      if (renamed >= 2) throw new Error("EPERM: 置けない (試験が投げた)");
+      await rename(from, to);
+    };
+
+    await expect(fetchViewer(lock, out, release)).rejects.toThrow(
+      /前の物は .*\.previous に残してある/,
+    );
+
+    const left = await readdir(work);
+    expect(left).toHaveLength(1);
+    expect(left[0]).toMatch(/\.previous$/);
+    expect(await readFile(join(work, left[0]!, "ui.js"), "utf8")).toBe("console.log('old');");
   });
 
   it("__version の版が tag と違えば止まる", async () => {

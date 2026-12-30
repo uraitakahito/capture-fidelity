@@ -36,6 +36,8 @@ export interface ViewerDeps {
   extract: (archive: Uint8Array, names: readonly string[], dir: string) => Promise<void>;
   /** file を 1 つ写す。渡さなければ node の copyFile (試験が、途中で落ちる形を作るために差し替える)。 */
   copyFile?: (from: string, to: string) => Promise<void>;
+  /** folder の名を替える。渡さなければ node の rename (同じく、試験のための差し替え)。 */
+  rename?: (from: string, to: string) => Promise<void>;
 }
 
 export interface UpdateDeps extends ViewerDeps {
@@ -105,16 +107,19 @@ const withTempDir = async <T>(work: (dir: string) => Promise<T>): Promise<T> => 
 const isMissing = (error: unknown): boolean =>
   error instanceof Error && "code" in error && error.code === "ENOENT";
 
+/** 置く時に使う file の操作。試験が、途中で落ちる形を作るために差し替える。 */
+interface PlaceOps {
+  copyFile: (from: string, to: string) => Promise<void>;
+  rename: (from: string, to: string) => Promise<void>;
+}
+
 /**
  * from の 6 つを outDir に置く。outDir の隣に新しい一式を揃えてから、folder ごと入れ替える ——
  * 写している途中で落ちても (容量が足りない など)、前に置いた物は 6 つとも残り、作りかけは消す。
  * 2 つが同時に置いても、どちらかの一式が丸ごと残る (file が混ざらない)。
+ * 入れ替えも、前の物を戻すのも落ちた時は、退けた前の一式を消さずに残す。
  */
-const place = async (
-  from: string,
-  outDir: string,
-  copy: (from: string, to: string) => Promise<void>,
-): Promise<void> => {
+const place = async (from: string, outDir: string, ops: PlaceOps): Promise<void> => {
   const target = resolve(outDir);
   await mkdir(dirname(target), { recursive: true });
   const staging = await mkdtemp(join(dirname(target), `.${basename(target)}.new-`));
@@ -122,25 +127,36 @@ const place = async (
   try {
     // mkdtemp の folder は持ち主しか読めない。置いた後は、ふつうの folder と同じに読める形にする
     await chmod(staging, 0o755);
-    for (const name of VIEWER_FILES) await copy(join(from, name), join(staging, name));
+    for (const name of VIEWER_FILES) await ops.copyFile(join(from, name), join(staging, name));
 
     let hadPrevious = true;
     try {
-      await rename(target, previous);
+      await ops.rename(target, previous);
     } catch (error) {
       if (!isMissing(error)) throw error;
       hadPrevious = false;
     }
     try {
-      await rename(staging, target);
+      await ops.rename(staging, target);
     } catch (error) {
-      if (hadPrevious) await rename(previous, target);
+      if (hadPrevious) {
+        try {
+          await ops.rename(previous, target);
+        } catch {
+          // 戻せなかった。退けた前の一式は消さずに残し、在り処を言う
+          throw new Error(
+            `新しいビューアを ${target} に置けず、前の物も戻せなかった。前の物は ${previous} に残してある`,
+            { cause: error },
+          );
+        }
+      }
       throw error;
     }
+    // 入れ替えが済んだ時だけ、退けた前の一式を消す
+    if (hadPrevious) await rm(previous, { recursive: true, force: true });
   } finally {
-    // 入れ替えが済んでいれば、staging はもう無い (何もしない)
+    // 入れ替えが済んでいれば、staging はもう無い (何もしない)。退けた前の一式には、ここでは触らない
     await rm(staging, { recursive: true, force: true });
-    await rm(previous, { recursive: true, force: true });
   }
 };
 
@@ -170,7 +186,10 @@ export const fetchViewer = async (
     }
     checkVersion(readVersion(files.__version), lock.tag, lock.commit);
 
-    await place(tmp, outDir, deps.copyFile ?? copyFile);
+    await place(tmp, outDir, {
+      copyFile: deps.copyFile ?? copyFile,
+      rename: deps.rename ?? rename,
+    });
   });
 };
 
