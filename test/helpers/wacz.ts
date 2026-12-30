@@ -96,7 +96,8 @@ export const captureWithout = (key: string): Record<string, unknown> =>
   Object.fromEntries(Object.entries(capture()).filter(([name]) => name !== key));
 
 export const datapackage = (
-  captureFields: Record<string, unknown> | undefined = capture(),
+  // 欄を入れない時は null (undefined を渡すと、既定の capture() が入ってしまう)
+  captureFields: Record<string, unknown> | null = capture(),
   overrides: Record<string, unknown> = {},
 ): string =>
   JSON.stringify({
@@ -104,7 +105,7 @@ export const datapackage = (
     wacz_version: "1.1.1",
     mainPageURL: PAGE_URL,
     mainPageDate: PAGE_DATE,
-    ...(captureFields === undefined ? {} : { "browserhive:capture": captureFields }),
+    ...(captureFields === null ? {} : { "browserhive:capture": captureFields }),
     ...overrides,
   });
 

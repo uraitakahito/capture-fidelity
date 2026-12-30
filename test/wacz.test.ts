@@ -58,7 +58,7 @@ describe("openWacz", () => {
   });
 
   it("BrowserHive の欄の無い WACZ は断る", () => {
-    expect(() => openWacz(makeWacz({ datapackage: datapackage(undefined) }))).toThrow(
+    expect(() => openWacz(makeWacz({ datapackage: datapackage(null) }))).toThrow(
       /BrowserHive の WACZ でない/,
     );
   });
