@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkThresholds, judge, type Thresholds } from "../src/check/judge.js";
+import { checkThresholds, DEFAULT_THRESHOLDS, judge, type Thresholds } from "../src/check/judge.js";
 
 const THRESHOLDS: Thresholds = { tolerance: 0, maxDifferentRatio: 0.01, minComparedRatio: 0.5 };
 const SHOWN = { notFound: false };
@@ -51,6 +51,34 @@ describe("judge", () => {
       verdict: "differs",
       reason: "not-found",
     });
+  });
+});
+
+describe("DEFAULT_THRESHOLDS (線の既定)", () => {
+  it("違いが 0.03% までは「同じ」、超えたら「違いあり」", () => {
+    expect(judge(DEFAULT_THRESHOLDS, SHOWN, { comparedRatio: 1, differentRatio: 0.0003 })).toEqual({
+      verdict: "same",
+    });
+    expect(judge(DEFAULT_THRESHOLDS, SHOWN, { comparedRatio: 1, differentRatio: 0.00031 })).toEqual(
+      { verdict: "differs", reason: "pixels" },
+    );
+  });
+
+  it("比べられた所が窓の半分より狭ければ「判じられない」(半分ちょうどは比べる)", () => {
+    expect(judge(DEFAULT_THRESHOLDS, SHOWN, { comparedRatio: 0.4999, differentRatio: 0 })).toEqual({
+      verdict: "undetermined",
+      reason: "too-little-compared",
+    });
+    expect(judge(DEFAULT_THRESHOLDS, SHOWN, { comparedRatio: 0.5, differentRatio: 0 })).toEqual({
+      verdict: "same",
+    });
+  });
+
+  it("色の差の許しは 64 で、線として使える値", () => {
+    expect(DEFAULT_THRESHOLDS.tolerance).toBe(64);
+    expect(() => {
+      checkThresholds(DEFAULT_THRESHOLDS);
+    }).not.toThrow();
   });
 });
 

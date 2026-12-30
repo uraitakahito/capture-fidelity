@@ -19,6 +19,22 @@ export interface Thresholds {
 }
 
 /**
+ * 線の既定の値。dev の実物の取り込み 62 本 (目で正解を付けた物) の内、33 本だけを見て決め、残りの
+ * 29 本で数えた (2026-12-31)。
+ *
+ * - tolerance 64: 動く所の在るページは、動かない所にも絵の圧縮 (WebP) の揺れが出る。64 で、揺れが
+ *   ほぼ消える (崩れていない見本の違いは、1 本を除いて 0.013% 以下)。0 では 17% まで出る。
+ * - maxDifferentRatio 0.03%: 崩れた見本の最小 (隅の小さな部品が出ない) は 0.094%。
+ * - minComparedRatio 50%: 動く所が広い (先頭が動画の) ページは、残った所だけで比べると、同じ WACZ を
+ *   2 度流して判定が変わる事が在った (62 本の内 4 本)。半分より狭ければ、比べずに「判じられない」。
+ */
+export const DEFAULT_THRESHOLDS: Thresholds = {
+  tolerance: 64,
+  maxDifferentRatio: 0.0003,
+  minComparedRatio: 0.5,
+};
+
+/**
  * 判じられない訳。
  * - no-picture          撮った時の絵が無い (BrowserHive が残さなかった)
  * - picture-unreadable  絵の項目は在るが、絵を取り出せない

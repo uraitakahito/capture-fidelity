@@ -3,8 +3,8 @@
 Checks how faithfully an archived page replays, by comparing the replay with the screenshot taken at capture time. Part of Web Capture.
 
 > [!NOTE]
-> Work in progress. A fidelity check can be run by hand on one or more WACZ files (below). The
-> thresholds that separate Same from Differs are provisional, and there is no service yet.
+> Work in progress. A fidelity check can be run by hand on one or more WACZ files (below). There
+> is no service yet.
 
 ## What a fidelity check does
 
@@ -57,8 +57,26 @@ node dist/main.js check a.wacz b.wacz --cdp http://127.0.0.1:9222 --replay 192.0
 
 This prints one line per WACZ and writes `out/index.html`, with `report.json` and the pictures
 (capture time, replay, difference) for each WACZ. `--tolerance`, `--max-different` and
-`--min-compared` set the thresholds. A file that cannot be read is skipped, and the command then
+`--min-compared` set the thresholds (below). A file that cannot be read is skipped, and the command then
 exits with 1; the report still covers the rest.
+
+### Thresholds
+
+| Option            | Default | Meaning                                                                                                                          |
+| ----------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `--tolerance`     | 64      | Two pixels differ when their red, green and blue values differ by more than this in total (0–765).                               |
+| `--max-different` | 0.0003  | Differs when more than this share of the compared pixels differ (0.03%).                                                         |
+| `--min-compared`  | 0.5     | Undetermined when less than this share of the viewport is left to compare, once the regions that move on their own are left out. |
+
+The defaults were set on 33 captures labelled by eye and then counted on 29 others. Of those 29,
+both broken replays were reported as Differs, none of the 16 replays that looked the same was
+reported as Differs, and 10 were Undetermined — all of them pages that are mostly video or
+animation. The sample is small: it says the defaults are a reasonable start, not what the error
+rates are.
+
+A tolerance of 0 is too strict for pages with video: lossy screenshots of the still parts of such
+a page differ slightly from one take to the next. Still pages, on the other hand, usually replay
+without a single differing pixel.
 
 ## Development
 
@@ -90,6 +108,19 @@ It needs:
   `CHROMIUM_EXTRA_ARGS` to Chromium.
 
 These tests are not part of `pnpm run check` and do not run in CI.
+
+### Releasing
+
+The version is the `version` in `package.json`; the tag is that version with a `v` in front.
+
+1. In a pull request, set `version` in `package.json` to `X.Y.Z` (with the last change of the
+   release, or on its own).
+2. After it is merged, tag the merge commit on `main` with an annotated tag and push it:
+   `git tag -a vX.Y.Z -m "vX.Y.Z — summary"`.
+3. The `Release` workflow checks that the tag matches `package.json`, runs `pnpm run check`, and
+   creates the GitHub release from the tag's message.
+
+A tag that has been pushed is not moved. To fix a release, release the next version.
 
 ## Related Projects
 

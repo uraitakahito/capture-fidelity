@@ -16,6 +16,9 @@ describe("verdictLabel", () => {
   it("値の字は「同じ」「違いあり」「判じられない」", () => {
     expect(verdictLabel({ verdict: "same" })).toBe("同じ");
     expect(verdictLabel({ verdict: "differs", reason: "pixels" })).toBe("違いあり（絵が違う）");
+    expect(verdictLabel({ verdict: "undetermined", reason: "too-little-compared" })).toBe(
+      "判じられない（動く所が広い）",
+    );
     expect(verdictLabel({ verdict: "undetermined", reason: "browser-mismatch" })).toBe(
       "判じられない（撮った Chromium と版が違う）",
     );
