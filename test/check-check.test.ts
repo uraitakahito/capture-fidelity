@@ -1,0 +1,408 @@
+import { describe, expect, it } from "vitest";
+import { type CheckResult, checkWacz } from "../src/check/check.js";
+import type { Thresholds } from "../src/check/judge.js";
+import { encodeLosslessWebp } from "../src/compare/image.js";
+import type { Pixels } from "../src/compare/pixels.js";
+import {
+  ReplayError,
+  type Replayer,
+  type ReplayRequest,
+  type ReplayResult,
+} from "../src/replay/replayer.js";
+import {
+  capture,
+  captureWithout,
+  datapackage,
+  makeWacz,
+  PAGE_DATE,
+  PAGE_URL,
+  pageRecord,
+  SHOT_DATE,
+  SHOT_RECORD,
+  SHOT_URL,
+  shotRecord,
+} from "./helpers/wacz.js";
+
+const THRESHOLDS: Thresholds = { tolerance: 0, maxDifferentRatio: 0, minComparedRatio: 0.5 };
+const PRODUCT = "Chrome/156.0.8078.79";
+const SIZE = 16;
+
+/** 1 色の絵。corner を渡すと、左上の 4x4 だけを別の色にする。 */
+const picture = (
+  color: [number, number, number],
+  corner?: [number, number, number],
+): Promise<Uint8Array> => {
+  const data = new Uint8Array(SIZE * SIZE * 4);
+  for (let y = 0; y < SIZE; y += 1) {
+    for (let x = 0; x < SIZE; x += 1) {
+      const [r, g, b] = corner !== undefined && x < 4 && y < 4 ? corner : color;
+      data.set([r, g, b, 255], (y * SIZE + x) * 4);
+    }
+  }
+  const pixels: Pixels = { width: SIZE, height: SIZE, data };
+  return encodeLosslessWebp(pixels);
+};
+
+const WHITE: [number, number, number] = [255, 255, 255];
+const RED: [number, number, number] = [255, 0, 0];
+
+/** 撮った時の絵を入れた、作り物の WACZ。 */
+const waczWith = (webp: Uint8Array, captureFields = capture()): Uint8Array =>
+  makeWacz({
+    records: [pageRecord(), shotRecord(webp)],
+    datapackage: datapackage({
+      ...captureFields,
+      screenshots: [
+        {
+          stage: "after-load",
+          url: SHOT_URL,
+          date: SHOT_DATE,
+          record: SHOT_RECORD,
+          bytes: webp.length,
+        },
+      ],
+    }),
+  });
+
+const shown = (webp: Uint8Array, overrides: Partial<ReplayResult> = {}): ReplayResult => ({
+  webp,
+  settle: { endedBy: "quiet", waitedMs: 1100 },
+  moving: [],
+  notFound: false,
+  requests: { total: 3, failed: [] },
+  outside: [],
+  scrollbarsHidden: true,
+  ...overrides,
+});
+
+/** 作り物の再生。呼ばれた回を控える。 */
+const replayerOf = (
+  answer: ReplayResult | Error,
+  product = PRODUCT,
+): Pick<Replayer, "product" | "replay"> & { calls: ReplayRequest[] } => {
+  const calls: ReplayRequest[] = [];
+  return {
+    product,
+    calls,
+    replay: (request) => {
+      calls.push(request);
+      return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
+    },
+  };
+};
+
+const verdictOf = (result: CheckResult): unknown => result.report.verdict;
+
+describe("checkWacz", () => {
+  it("撮った時の絵と再生の絵が同じなら「同じ」", async () => {
+    const white = await picture(WHITE);
+    const replayer = replayerOf(shown(white));
+
+    const result = await checkWacz(waczWith(white), replayer, THRESHOLDS);
+
+    expect(verdictOf(result)).toEqual({ verdict: "same" });
+    expect(result.report.numbers).toMatchObject({
+      total: 256,
+      compared: 256,
+      different: 0,
+    });
+    expect(result.report.page).toEqual({ url: PAGE_URL, date: PAGE_DATE });
+    expect(result.report.browser).toEqual({ captured: PRODUCT, replayed: PRODUCT });
+    expect(result.pictures.captured).toEqual(white);
+    expect(result.pictures.replayed).toEqual(white);
+    expect(result.pictures.diff).toBeDefined();
+  });
+
+  it("再生には、撮ったページ・時刻・窓・倍率・待ちの長さを渡す", async () => {
+    const white = await picture(WHITE);
+    const replayer = replayerOf(shown(white));
+    const wacz = waczWith(white);
+
+    await checkWacz(wacz, replayer, THRESHOLDS);
+
+    expect(replayer.calls).toHaveLength(1);
+    expect(replayer.calls[0]).toMatchObject({
+      wacz,
+      pageUrl: PAGE_URL,
+      timestamp: "20261226183533",
+      viewport: { width: 1280, height: 800 },
+      devicePixelRatio: 1,
+      limits: { minMs: 1000, maxMs: 3000, quietMs: 1000, networkConcurrency: 0 },
+    });
+  });
+
+  it("絵が違えば「違いあり」で、違った画素の数を出す", async () => {
+    const replayer = replayerOf(shown(await picture(WHITE, RED)));
+
+    const result = await checkWacz(waczWith(await picture(WHITE)), replayer, THRESHOLDS);
+
+    expect(verdictOf(result)).toEqual({ verdict: "different", reason: "pixels" });
+    expect(result.report.numbers).toMatchObject({ different: 16, differentRatio: 16 / 256 });
+  });
+
+  it("動く所は比べから外す (そこだけが違う絵は「同じ」)", async () => {
+    const replayer = replayerOf(
+      shown(await picture(WHITE, RED), {
+        moving: [{ kind: "video", rect: { x: 0, y: 0, width: 4, height: 4 } }],
+      }),
+    );
+
+    const result = await checkWacz(waczWith(await picture(WHITE)), replayer, THRESHOLDS);
+
+    expect(verdictOf(result)).toEqual({ verdict: "same" });
+    expect(result.report.numbers).toMatchObject({ compared: 240, different: 0 });
+  });
+
+  it("動く所が広く、比べられる所が足りなければ「判じられない」", async () => {
+    const white = await picture(WHITE);
+    const replayer = replayerOf(
+      shown(white, { moving: [{ kind: "canvas", rect: { x: 0, y: 0, width: 16, height: 12 } }] }),
+    );
+
+    const result = await checkWacz(waczWith(white), replayer, THRESHOLDS);
+
+    expect(verdictOf(result)).toEqual({ verdict: "undetermined", reason: "too-little-compared" });
+  });
+
+  it("ビューアが「記録に無い」と出したら「違いあり」", async () => {
+    const white = await picture(WHITE);
+
+    const result = await checkWacz(
+      waczWith(white),
+      replayerOf(shown(white, { notFound: true })),
+      THRESHOLDS,
+    );
+
+    expect(verdictOf(result)).toEqual({ verdict: "different", reason: "not-found" });
+  });
+
+  it("撮った時の絵が無い WACZ は、再生せずに「判じられない」", async () => {
+    const replayer = replayerOf(shown(await picture(WHITE)));
+    const wacz = makeWacz({
+      records: [pageRecord()],
+      datapackage: datapackage(
+        capture({ screenshots: [{ stage: "after-load", skipped: "disabled" }] }),
+      ),
+    });
+
+    const result = await checkWacz(wacz, replayer, THRESHOLDS);
+
+    expect(verdictOf(result)).toEqual({
+      verdict: "undetermined",
+      reason: "no-picture",
+      detail: "disabled",
+    });
+    expect(replayer.calls).toHaveLength(0);
+    expect(result.report.replay).toBeUndefined();
+    expect(result.pictures).toEqual({});
+  });
+
+  it("絵の項目の無い WACZ も、再生せずに「判じられない」", async () => {
+    const replayer = replayerOf(shown(await picture(WHITE)));
+    const wacz = makeWacz({
+      records: [pageRecord()],
+      datapackage: datapackage(capture({ screenshots: [] })),
+    });
+
+    const result = await checkWacz(wacz, replayer, THRESHOLDS);
+
+    expect(verdictOf(result)).toEqual({ verdict: "undetermined", reason: "no-picture" });
+    expect(replayer.calls).toHaveLength(0);
+  });
+
+  it("絵を取り出せない WACZ は、再生せずに「判じられない」", async () => {
+    const white = await picture(WHITE);
+    const replayer = replayerOf(shown(white));
+    // 項目は 1 byte 長い絵を言う (レコードの本体と合わない)
+    const wacz = makeWacz({
+      records: [pageRecord(), shotRecord(white)],
+      datapackage: datapackage(
+        capture({
+          screenshots: [
+            {
+              stage: "after-load",
+              url: SHOT_URL,
+              date: SHOT_DATE,
+              record: SHOT_RECORD,
+              bytes: white.length + 1,
+            },
+          ],
+        }),
+      ),
+    });
+
+    const result = await checkWacz(wacz, replayer, THRESHOLDS);
+
+    expect(verdictOf(result)).toEqual({
+      verdict: "undetermined",
+      reason: "picture-unreadable",
+      detail: "record-mismatch",
+    });
+    expect(replayer.calls).toHaveLength(0);
+  });
+
+  it("WebP の頭だけで、絵として開けない物は、再生せずに「判じられない」", async () => {
+    const replayer = replayerOf(shown(await picture(WHITE)));
+
+    // makeWacz の既定の絵は、頭だけが WebP の 64 byte
+    const result = await checkWacz(makeWacz(), replayer, THRESHOLDS);
+
+    expect(verdictOf(result)).toEqual({
+      verdict: "undetermined",
+      reason: "picture-unreadable",
+      detail: "not-an-image",
+    });
+    expect(replayer.calls).toHaveLength(0);
+  });
+
+  it("撮った Chromium と再生する Chromium の版が違えば、再生せずに「判じられない」", async () => {
+    const white = await picture(WHITE);
+    const replayer = replayerOf(shown(white), "Chrome/157.0.0.0");
+
+    const result = await checkWacz(waczWith(white), replayer, THRESHOLDS);
+
+    expect(verdictOf(result)).toEqual({ verdict: "undetermined", reason: "browser-mismatch" });
+    expect(result.report.browser).toEqual({ captured: PRODUCT, replayed: "Chrome/157.0.0.0" });
+    expect(replayer.calls).toHaveLength(0);
+    // 撮った時の絵は、報告に添える
+    expect(result.pictures).toEqual({ captured: white });
+  });
+
+  it("撮った Chromium の版が読めなければ、再生せずに「判じられない」", async () => {
+    const white = await picture(WHITE);
+    const replayer = replayerOf(shown(white));
+
+    const result = await checkWacz(
+      waczWith(white, captureWithout("browser")),
+      replayer,
+      THRESHOLDS,
+    );
+
+    expect(verdictOf(result)).toEqual({ verdict: "undetermined", reason: "browser-mismatch" });
+    expect(replayer.calls).toHaveLength(0);
+  });
+
+  it("待ち方の記録の無い WACZ は、再生せずに「判じられない」", async () => {
+    const white = await picture(WHITE);
+    const replayer = replayerOf(shown(white));
+
+    const result = await checkWacz(waczWith(white, captureWithout("settle")), replayer, THRESHOLDS);
+
+    expect(verdictOf(result)).toEqual({ verdict: "undetermined", reason: "settle-unknown" });
+    expect(replayer.calls).toHaveLength(0);
+  });
+
+  it("再生できなかった時は「判じられない」で、訳を添える", async () => {
+    const white = await picture(WHITE);
+    const replayer = replayerOf(new ReplayError("frame-missing", "枠が出ない"));
+
+    const result = await checkWacz(waczWith(white), replayer, THRESHOLDS);
+
+    expect(verdictOf(result)).toEqual({
+      verdict: "undetermined",
+      reason: "replay-failed",
+      detail: "frame-missing",
+    });
+    expect(replayer.calls).toHaveLength(1);
+  });
+
+  it("再生の誤りでない誤り (繋ぎが切れた など) は、判定にせずに投げる", async () => {
+    const white = await picture(WHITE);
+    const replayer = replayerOf(new Error("Target closed"));
+
+    await expect(checkWacz(waczWith(white), replayer, THRESHOLDS)).rejects.toThrow("Target closed");
+  });
+
+  it("スクロールバーを隠せなかった再生は「判じられない」(隠した絵とは比べられない)", async () => {
+    const white = await picture(WHITE);
+    const replayer = replayerOf(shown(white, { scrollbarsHidden: false }));
+
+    const result = await checkWacz(waczWith(white), replayer, THRESHOLDS);
+
+    expect(verdictOf(result)).toEqual({
+      verdict: "undetermined",
+      reason: "replay-failed",
+      detail: "scrollbars-not-hidden",
+    });
+    expect(result.report.numbers).toBeUndefined();
+  });
+
+  it("2 枚の絵の大きさが違えば「判じられない」", async () => {
+    const data = new Uint8Array(8 * 8 * 4).fill(255);
+    const small = await encodeLosslessWebp({ width: 8, height: 8, data });
+
+    const result = await checkWacz(
+      waczWith(await picture(WHITE)),
+      replayerOf(shown(small)),
+      THRESHOLDS,
+    );
+
+    expect(result.report.verdict).toMatchObject({
+      verdict: "undetermined",
+      reason: "size-mismatch",
+    });
+    expect(result.report.numbers).toBeUndefined();
+    expect(result.pictures.diff).toBeUndefined();
+  });
+
+  it("誤りで返った要求に、その URL を記録した時の状態を添える", async () => {
+    const white = await picture(WHITE);
+    const missing = "http://fixtures.test:8080/favicon.ico";
+    const wacz = makeWacz({
+      records: [
+        pageRecord(),
+        { ...pageRecord(), targetUri: missing, recordId: "urn:uuid:2", status: "404" },
+        shotRecord(white),
+      ],
+      datapackage: datapackage(
+        capture({
+          screenshots: [
+            {
+              stage: "after-load",
+              url: SHOT_URL,
+              date: SHOT_DATE,
+              record: SHOT_RECORD,
+              bytes: white.length,
+            },
+          ],
+        }),
+      ),
+    });
+    const replayer = replayerOf(
+      shown(white, {
+        requests: {
+          total: 5,
+          failed: [
+            { status: 404, url: PAGE_URL },
+            { status: 404, url: missing },
+            { status: 404, url: "http://fixtures.test:8080/new.js" },
+          ],
+        },
+      }),
+    );
+
+    const result = await checkWacz(wacz, replayer, THRESHOLDS);
+
+    expect(result.report.replay?.requests).toEqual({
+      total: 5,
+      failed: [
+        // 撮った時は 200: 記録は在るのに、再生が返せていない
+        { status: 404, url: PAGE_URL, recordedStatus: 200 },
+        // 撮った時も 404: 再生は、記録のとおり
+        { status: 404, url: missing, recordedStatus: 404 },
+        // 撮った時に無かった要求
+        { status: 404, url: "http://fixtures.test:8080/new.js", recordedStatus: undefined },
+      ],
+    });
+  });
+
+  it("報告に、再生の待ちの終わり方と、撮った時の終わり方を載せる", async () => {
+    const white = await picture(WHITE);
+    const replayer = replayerOf(shown(white, { settle: { endedBy: "deadline", waitedMs: 3004 } }));
+
+    const result = await checkWacz(waczWith(white), replayer, THRESHOLDS);
+
+    expect(result.report.replay?.settle).toEqual({ endedBy: "deadline", waitedMs: 3004 });
+    expect(result.report.replay?.capturedEndedBy).toBe("quiet");
+  });
+});
