@@ -126,14 +126,17 @@ const check = async (args: readonly string[]): Promise<number> => {
       const used = new Set<string>();
       for (const file of positionals) {
         const name = uniqueName(basename(file).replace(/\.wacz$/, ""), used);
+        // 読めない file・読めない WACZ は、その 1 本だけを飛ばして、残りを続ける。file を読む所と
+        // 確かめる所を分ける (再生の途中の誤りを、「file が読めない」と取り違えない)
         let result: CheckResult;
         try {
-          result = await checkWacz(new Uint8Array(await readFile(file)), replayer, thresholds);
+          const bytes = await readFile(file).catch((error: unknown) => {
+            throw new WaczError(error instanceof Error ? error.message : String(error));
+          });
+          result = await checkWacz(new Uint8Array(bytes), replayer, thresholds);
         } catch (error) {
-          // 読めない file・読めない WACZ は、その 1 本だけを飛ばして、残りを続ける
-          const reason = unreadableReason(error);
-          if (reason === undefined) throw error;
-          console.log(`${name}: 読めない（${reason}）`);
+          if (!(error instanceof WaczError)) throw error;
+          console.log(`${name}: 読めない（${error.message}）`);
           unreadable += 1;
           continue;
         }
@@ -156,22 +159,17 @@ const check = async (args: readonly string[]): Promise<number> => {
       }
       return unreadable === 0 ? 0 : 1;
     } finally {
-      // 途中で止まっても (CDP が切れた など)、済んだ分の報告は残す
-      await writeFile(join(out, "index.html"), renderHtml(entries));
-      console.log(`報告: ${join(out, "index.html")}（${String(entries.length)} 本）`);
-      await replayer.close();
+      // 途中で止まっても (CDP が切れた など)、済んだ分の報告は残す。書けなくても、繋ぎは切る
+      try {
+        await writeFile(join(out, "index.html"), renderHtml(entries));
+        console.log(`報告: ${join(out, "index.html")}（${String(entries.length)} 本）`);
+      } finally {
+        await replayer.close();
+      }
     }
   } finally {
     await host.close();
   }
-};
-
-/** その 1 本だけを飛ばす誤りなら、訳の字。全体を止める誤りなら undefined。 */
-const unreadableReason = (error: unknown): string | undefined => {
-  if (error instanceof WaczError) return error.message;
-  // file が無い・読めない (node の file の誤りは、code と syscall を持つ)
-  if (error instanceof Error && "code" in error && "syscall" in error) return error.message;
-  return undefined;
 };
 
 const main = async (argv: readonly string[]): Promise<number> => {
