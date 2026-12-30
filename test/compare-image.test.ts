@@ -44,7 +44,8 @@ describe("decodeImage", () => {
   });
 
   it("同じ絵を同じ品質の WebP に 2 度すると、開いた画素は同じ", async () => {
-    // 撮った時の絵と再生の絵を、同じ形式・同じ品質で撮る前提の確かめ
+    // sharp の書き方が、同じ絵に決まった値を返す事の確かめ。撮った時の絵と再生の絵 (どちらも Chromium が書く)
+    // が同じ絵で差 0 になるかは、ここでは分からない (再生の見本の試験で見る)
     const original = halves(64, 32);
 
     const first = await decodeImage(await webp(original, { quality: 80 }));

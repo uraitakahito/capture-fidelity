@@ -16,7 +16,10 @@ export interface Pixels {
   data: Uint8Array;
 }
 
-/** 絵の中の矩形 (画素)。絵からはみ出す分は、切って使う。 */
+/**
+ * 絵の中の矩形。単位は**絵の画素** (CSS の px ではない。倍率が 1 でない絵では、ページの要素の位置に
+ * 倍率を掛けてから渡す)。絵からはみ出す分は、切って使う。
+ */
 export interface Rect {
   x: number;
   y: number;
@@ -29,7 +32,7 @@ export interface CompareOptions {
   exclude?: readonly Rect[];
   /**
    * 色の差の許し。1 画素の R・G・B の差の絶対値の和が、この値を**超えた**時に「違う」と数える。
-   * 0 なら、1 段でも違えば数える。
+   * 0 なら、1 段でも違えば数える。0 以上の数でなければ、比べずに RangeError を投げる。
    */
   tolerance: number;
 }
@@ -98,6 +101,10 @@ export const comparePixels = (
 ): Comparison => {
   checkShape(first);
   checkShape(second);
+  // NaN は、どの画素とも「超えない」になり、黙って違い 0 を返してしまう。負の値は、どの画素も「違う」になる
+  if (!Number.isFinite(options.tolerance) || options.tolerance < 0) {
+    throw new RangeError("色の差の許し (tolerance) が、0 以上の数でない");
+  }
   if (first.width !== second.width || first.height !== second.height) {
     throw new SizeMismatch(first, second);
   }

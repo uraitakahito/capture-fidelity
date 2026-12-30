@@ -132,6 +132,17 @@ describe("comparePixels", () => {
     );
   });
 
+  it("色の差の許しが 0 以上の数でなければ、比べずに断る", () => {
+    const a = solid(4, 4, WHITE);
+    const b = solid(4, 4, BLACK);
+
+    // NaN を通すと、白と黒を比べても違い 0 が返ってしまう
+    expect(() => comparePixels(a, b, { tolerance: Number.NaN })).toThrow(RangeError);
+    expect(() => comparePixels(a, b, { tolerance: -1 })).toThrow(RangeError);
+    expect(() => comparePixels(a, b, { tolerance: Number.POSITIVE_INFINITY })).toThrow(RangeError);
+    expect(comparePixels(a, b, { tolerance: 0 }).different).toBe(16);
+  });
+
   it("画素の並びの長さが合わない絵は断る", () => {
     const broken: Pixels = { width: 4, height: 4, data: new Uint8Array(10) };
 
