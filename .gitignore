@@ -1,0 +1,7 @@
+node_modules
+.DS_Store
+private-note
+dist
+coverage
+# ビューア (capture-player の build の成果) は repo に入れない。`pnpm run viewer:fetch` が取る
+/viewer
