@@ -52,43 +52,61 @@ for (const page of ja) {
     problems.push(`${page} is missing (ja/${page} has no English original)`);
   }
 }
-// In the built site, a link in the body of a Japanese page must stay in Japanese.
-// The plugin that rewrites body links (docs-site/src/plugins/hast-rebase-links.ts)
+// In the built site, a link in the body of a page must stay inside the site
+// (/capture-fidelity/…), and in a Japanese page it must stay in Japanese. The
+// plugin that rewrites body links (docs-site/src/plugins/hast-rebase-links.ts)
 // learns the page's language from a value that is not part of a documented API; if
-// that value stops arriving, Japanese pages quietly link to the English ones. Only
-// checked when the site has been built (`pnpm run site:check` builds first).
-const DIST_JA = resolve(ROOT, "docs-site/dist/ja");
+// that value stops arriving, Japanese pages quietly link to the English ones.
+//
+// `pnpm run site:check` builds the site and passes --built, so there a missing
+// docs-site/dist is a problem. Without the flag the built pages are checked only
+// when they are there, and the last line says whether they were.
+//
+// Trying out a change to that plugin by hand: Astro keeps the rendered pages, so
+// remove docs-site/node_modules/.astro before building, or the old HTML is reused.
+const DIST = resolve(ROOT, "docs-site/dist");
 const BASE = "/capture-fidelity/";
-if (existsSync(DIST_JA)) {
+const built = existsSync(join(DIST, "ja"));
+if (built) {
   const pageNames = new Set(
     en.map((page) => page.replace(/\.mdx?$/, "").replace(/(^|\/)index$/, "")),
   );
-  const htmlFiles = readdirSync(DIST_JA, { withFileTypes: true, recursive: true }).filter(
+  const htmlFiles = readdirSync(DIST, { withFileTypes: true, recursive: true }).filter(
     (entry) => entry.isFile() && entry.name === "index.html",
   );
-  let checked = 0;
+  let japanesePageLinks = 0;
   for (const entry of htmlFiles) {
-    const file = join(entry.parentPath, entry.name);
-    const html = readFileSync(file, "utf8");
-    // The article body only: the navigation carries links of its own.
-    const body = /<main[\s\S]*<\/main>/.exec(html)?.[0] ?? "";
-    const content = body.slice(body.indexOf("sl-markdown-content"));
-    for (const match of content.matchAll(/href="(\/capture-fidelity\/[^"#]*)/g)) {
-      const target = match[1].slice(BASE.length).replace(/\/$/, "");
-      // A link to one of the pages (not to an asset) that does not go through /ja/.
+    const file = relative(DIST, join(entry.parentPath, entry.name));
+    const japanese = file.startsWith(`ja${sep}`);
+    const html = readFileSync(join(DIST, file), "utf8");
+    // The text of the page only. The previous/next links in the footer after it are
+    // Starlight's own, and right whatever the plugin does.
+    const start = html.indexOf('class="sl-markdown-content"');
+    const end = html.indexOf("<footer", start);
+    if (start < 0 || end < 0) {
+      problems.push(`${file}: the text of the page was not found (did Starlight's markup change?)`);
+      continue;
+    }
+    for (const [, href] of html.slice(start, end).matchAll(/href="(\/[^"#]*)/g)) {
+      if (!href.startsWith(BASE)) {
+        problems.push(`${file} links to ${href} (outside ${BASE}, a 404 once published)`);
+        continue;
+      }
+      if (!japanese) continue;
+      const target = href.slice(BASE.length).replace(/\/$/, "");
       if (pageNames.has(target)) {
         problems.push(
-          `${relative(ROOT, file)} links to ${match[1]} (a Japanese page must link to ${BASE}ja/${target})`,
+          `${file} links to ${href} (a Japanese page must link to ${BASE}ja/${target})`,
         );
       }
-      checked += 1;
+      if (target === "ja" || pageNames.has(target.replace(/^ja\//, ""))) japanesePageLinks += 1;
     }
   }
-  if (htmlFiles.length > 0 && checked === 0) {
-    problems.push(
-      "no body link was found in the built Japanese pages (the check found nothing to check)",
-    );
+  if (japanesePageLinks === 0) {
+    problems.push("no link to a page was found in the built Japanese pages: nothing was checked");
   }
+} else if (process.argv.includes("--built")) {
+  problems.push("docs-site/dist/ja is missing: the built pages were not checked");
 }
 
 // Zero pages would pass both loops above without having compared anything.
@@ -105,4 +123,7 @@ if (problems.length > 0) {
   process.exit(1);
 }
 
-console.log(`✓ doc check passed: ${String(en.length)} page(s), each in English and Japanese`);
+console.log(
+  `✓ doc check passed: ${String(en.length)} page(s), each in English and Japanese; ` +
+    (built ? "links in the built pages checked" : "built pages not checked (no docs-site/dist/ja)"),
+);
