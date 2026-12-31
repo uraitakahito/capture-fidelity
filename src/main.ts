@@ -17,6 +17,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
 import { type CheckResult, checkWacz } from "./check/check.js";
+import { finishRun } from "./check/finish.js";
 import { checkThresholds, DEFAULT_THRESHOLDS, type Thresholds } from "./check/judge.js";
 import {
   numbersLine,
@@ -110,53 +111,60 @@ const check = async (args: readonly string[]): Promise<number> => {
     });
     const entries: ReportEntry[] = [];
     let unreadable = 0;
-    try {
-      // 外へ出られる Chromium では、1 本も再生しない
-      await replayer.assertIsolated();
-      const used = new Set<string>();
-      for (const file of positionals) {
-        const name = uniqueName(basename(file).replace(/\.wacz$/, ""), used);
-        // 読めない file・読めない WACZ は、その 1 本だけを飛ばして、残りを続ける。file を読む所と
-        // 確かめる所を分ける (再生の途中の誤りを、「file が読めない」と取り違えない)
-        let result: CheckResult;
-        try {
-          const bytes = await readFile(file).catch((error: unknown) => {
-            throw new WaczError(error instanceof Error ? error.message : String(error));
-          });
-          result = await checkWacz(new Uint8Array(bytes), replayer, thresholds);
-        } catch (error) {
-          if (!(error instanceof WaczError)) throw error;
-          console.log(`${name}: 読めない（${error.message}）`);
-          unreadable += 1;
-          continue;
+    // 途中で止まっても (CDP が切れた など)、済んだ分の報告は残し、繋ぎは切る。報告を書けなかった訳が、
+    // 止まった元の訳に取って代わらないようにする (finishRun)
+    return await finishRun({
+      work: async () => {
+        // 外へ出られる Chromium では、1 本も再生しない
+        await replayer.assertIsolated();
+        const used = new Set<string>();
+        for (const file of positionals) {
+          const name = uniqueName(basename(file).replace(/\.wacz$/, ""), used);
+          // 読めない file・読めない WACZ は、その 1 本だけを飛ばして、残りを続ける。file を読む所と
+          // 確かめる所を分ける (再生の途中の誤りを、「file が読めない」と取り違えない)
+          let result: CheckResult;
+          try {
+            const bytes = await readFile(file).catch((error: unknown) => {
+              throw new WaczError(error instanceof Error ? error.message : String(error));
+            });
+            result = await checkWacz(new Uint8Array(bytes), replayer, thresholds);
+          } catch (error) {
+            if (!(error instanceof WaczError)) throw error;
+            console.log(`${name}: 読めない（${error.message}）`);
+            unreadable += 1;
+            continue;
+          }
+          const folder = join(out, name);
+          await mkdir(folder, { recursive: true });
+          await writeFile(
+            join(folder, "report.json"),
+            `${JSON.stringify(result.report, null, 2)}\n`,
+          );
+          const pictures: ReportEntry["pictures"] = {};
+          for (const kind of ["captured", "replayed", "diff"] as const) {
+            const picture = result.pictures[kind];
+            if (picture === undefined) continue;
+            await writeFile(join(folder, `${kind}.webp`), picture);
+            // `./` を頭に置く (名に `:` が在っても、scheme と読ませない)
+            pictures[kind] = `./${encodeURIComponent(name)}/${kind}.webp`;
+          }
+          entries.push({ name, report: result.report, pictures });
+          const numbers = numbersLine(result.report);
+          console.log(
+            `${name}: ${verdictLabel(result.report.verdict)}${numbers === "" ? "" : `・${numbers}`}`,
+          );
         }
-        const folder = join(out, name);
-        await mkdir(folder, { recursive: true });
-        await writeFile(join(folder, "report.json"), `${JSON.stringify(result.report, null, 2)}\n`);
-        const pictures: ReportEntry["pictures"] = {};
-        for (const kind of ["captured", "replayed", "diff"] as const) {
-          const picture = result.pictures[kind];
-          if (picture === undefined) continue;
-          await writeFile(join(folder, `${kind}.webp`), picture);
-          // `./` を頭に置く (名に `:` が在っても、scheme と読ませない)
-          pictures[kind] = `./${encodeURIComponent(name)}/${kind}.webp`;
-        }
-        entries.push({ name, report: result.report, pictures });
-        const numbers = numbersLine(result.report);
-        console.log(
-          `${name}: ${verdictLabel(result.report.verdict)}${numbers === "" ? "" : `・${numbers}`}`,
-        );
-      }
-      return unreadable === 0 ? 0 : 1;
-    } finally {
-      // 途中で止まっても (CDP が切れた など)、済んだ分の報告は残す。書けなくても、繋ぎは切る
-      try {
+        return unreadable === 0 ? 0 : 1;
+      },
+      writeReport: async () => {
         await writeFile(join(out, "index.html"), renderHtml(entries));
         console.log(`報告: ${join(out, "index.html")}（${String(entries.length)} 本）`);
-      } finally {
-        await replayer.close();
-      }
-    }
+      },
+      close: () => replayer.close(),
+      warn: (line) => {
+        console.error(line);
+      },
+    });
   } finally {
     await host.close();
   }
