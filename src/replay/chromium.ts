@@ -60,8 +60,13 @@ export const hostPort = (address: ReplayAddress): string => {
   return `${address.host}:${String(address.port)}`;
 };
 
-/** Chromium から見た、再生用の待ち受けの origin (`http://host:port`)。 */
-export const replayOrigin = (address: ReplayAddress): string => `http://${hostPort(address)}`;
+/**
+ * Chromium から見た、再生用の待ち受けの origin (`http://host:port`)。URL の決まりで整えた形で返す
+ * (大文字の名・80 番・頭に 0 の付く番地も、Chromium が要求の URL に書く形と同じになる。字のまま使うと、
+ * 要求がこの待ち受け宛てかを見る所が、黙って合わなくなる)。
+ */
+export const replayOrigin = (address: ReplayAddress): string =>
+  new URL(`http://${hostPort(address)}`).origin;
 
 /** 起動の旗の並び。どれも空白を含まない (環境変数 1 つに、空白で区切って渡せる)。 */
 export const isolationArgs = (address: ReplayAddress): string[] => [

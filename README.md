@@ -6,6 +6,9 @@ Checks how faithfully an archived page replays, by comparing the replay with the
 > Work in progress. A fidelity check can be run by hand on WACZ files, or asked of the service
 > over HTTP (both below). The service is not wired into capture-ledger yet.
 
+Documentation: [English](https://uraitakahito.github.io/capture-fidelity/) ·
+[日本語](https://uraitakahito.github.io/capture-fidelity/ja/).
+
 ## What a fidelity check does
 
 For a WACZ written by BrowserHive, a fidelity check:
@@ -29,6 +32,10 @@ A WACZ with no screenshot from capture time, a different Chromium version, no re
 capture waited, or a device pixel ratio other than 1 is not replayed at all. The last one is a
 limit of the comparison, for now: the screenshot BrowserHive keeps is the size of the viewport
 whatever the device pixel ratio, and the replay is not yet photographed the same way.
+
+A result describes one replay. The viewer does not show every page the same way each time: a page
+that loads parts with a synchronous XMLHttpRequest, for example, may show them on one visit and
+not on the next, and the result follows what was shown.
 
 ## Running a fidelity check
 
@@ -215,7 +222,8 @@ These tests are not part of `pnpm run check` and do not run in CI.
 
 `docs-site/` holds the documentation as a site, in English and Japanese (an npm project of its
 own). `npm ci --prefix docs-site` once, then `pnpm run site:check` builds it and checks that every
-page exists in both languages and that Japanese pages link to Japanese pages. The `docs` workflow publishes it from version tags.
+page exists in both languages, that links stay inside the site, and that Japanese pages link to
+Japanese pages. The `docs` workflow publishes it from version tags.
 
 Publishing needs two repository settings: GitHub Pages with "GitHub Actions" as its source, and,
 on the `github-pages` environment, a deployment rule that allows `v*` tags (a new repository

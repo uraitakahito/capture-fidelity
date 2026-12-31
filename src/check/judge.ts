@@ -11,7 +11,7 @@ import type { Comparison } from "../compare/pixels.js";
  * ビューアの版の組が、結果を確かめ直すかを決める)。release の間に何度変えても、上げるのは 1 度でよい。
  *
  *   1  0.1.0
- *   2  待ちの数えから、ビューア自身の要求を外した (0.2.0 から)
+ *   2  待ちの数えから、ビューア自身の要求を外した (0.2.0)
  */
 export const JUDGE_VERSION = 2;
 
