@@ -37,7 +37,7 @@ import {
 import { isolationArgs, MANAGED_POLICY, type ReplayAddress } from "./replay/chromium.js";
 import { startReplayHost } from "./replay/host.js";
 import { connectReplayer, ReplayError } from "./replay/replayer.js";
-import { readEnv } from "./service/env.js";
+import { readEnv, tokenProblem } from "./service/env.js";
 import { pickSelfAddress } from "./service/self-address.js";
 import { startService } from "./service/serve.js";
 import { fetchViewer, makeLock, ViewerRefused } from "./viewer/fetch.js";
@@ -218,10 +218,8 @@ const serve = async (args: readonly string[]): Promise<number> => {
   }
   const token = env("FIDELITY_TOKEN");
   if (token === undefined) throw new UsageError("環境変数 FIDELITY_TOKEN が要る");
-  // 見出しに載らない字が在ると、どの頼みも合わない
-  if (!/^[\x21-\x7e]+$/.test(token)) {
-    throw new UsageError("FIDELITY_TOKEN は、空白を含まない ASCII の字で書く");
-  }
+  const problem = tokenProblem(token);
+  if (problem !== undefined) throw new UsageError(`FIDELITY_TOKEN は、${problem}`);
   let origin: string;
   try {
     origin = new URL(waczOrigin).origin;

@@ -92,7 +92,7 @@ node dist/main.js serve --cdp http://127.0.0.1:9222 --replay 192.0.2.1:18513 \
 | `--max-wacz-bytes`   | `FIDELITY_MAX_WACZ_BYTES`   | 268435456          | Largest WACZ accepted.                                                                                                                                                                   |
 | `--fetch-timeout-ms` | `FIDELITY_FETCH_TIMEOUT_MS` | 30000              | Time allowed for fetching the WACZ.                                                                                                                                                      |
 
-`FIDELITY_TOKEN` (required) is the token callers send with `POST /checks`. It has no option, since
+`FIDELITY_TOKEN` (required, 32 characters or more) is the token callers send with `POST /checks`. It has no option, since
 options show up in the process list. An environment variable that is set but empty counts as not
 set.
 

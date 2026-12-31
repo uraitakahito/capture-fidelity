@@ -9,3 +9,15 @@ export const readEnv = (
   const value = env[name];
   return value === undefined || value.trim() === "" ? undefined : value;
 };
+
+/** token の、いちばん短い長さ。守りは、この 1 つの値だけに掛かっている (`openssl rand -hex 32` は 64 字)。 */
+export const MIN_TOKEN_LENGTH = 32;
+
+/**
+ * 頼みの token に使える字か。使えなければ、その訳を返す。見出しに載らない字が在ると、どの頼みも合わない。
+ */
+export const tokenProblem = (token: string): string | undefined => {
+  if (!/^[\x21-\x7e]+$/.test(token)) return "空白を含まない ASCII の字で書く";
+  if (token.length < MIN_TOKEN_LENGTH) return `${String(MIN_TOKEN_LENGTH)} 字以上で書く`;
+  return undefined;
+};

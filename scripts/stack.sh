@@ -45,7 +45,8 @@
 # checks that before each replay.
 #
 # With FIDELITY_STORE_NETWORK the service has a second interface, and whatever is on
-# that network can reach the control listener. That is what the token is for. The
+# that network can reach the control listener. That is what the token is for
+# (/healthz and /__version answer without it: they tell the versions only). The
 # replay listener binds the host-only address alone, so it is not on that network.
 # The service does not forward packets: Chromium gets no way out through it.
 set -Eeuo pipefail

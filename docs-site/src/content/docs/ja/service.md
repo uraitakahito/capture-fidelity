@@ -25,7 +25,7 @@ node dist/main.js serve --cdp http://127.0.0.1:9222 --replay 192.0.2.1:18513 \
 | `--max-wacz-bytes`   | `FIDELITY_MAX_WACZ_BYTES`   | 268435456          | 受ける WACZ の、いちばん大きい大きさです。                                                                                                                                                |
 | `--fetch-timeout-ms` | `FIDELITY_FETCH_TIMEOUT_MS` | 30000              | WACZ を取るのに使ってよい長さです。                                                                                                                                                       |
 
-`FIDELITY_TOKEN`（必ず要る）は、頼む側が `POST /checks` に付ける token です。旗では受けません。旗は、process の一覧に見えるためです。
+`FIDELITY_TOKEN`（必ず要る。32 字以上）は、頼む側が `POST /checks` に付ける token です。旗では受けません。旗は、process の一覧に見えるためです。
 
 値が空の環境変数は、無い物として扱います。
 
@@ -62,7 +62,7 @@ content-type: application/json
 
 `version` は、頼む側が `/__version` から読んだ値です。今の値と合わなければ、頼みを断ります。結果が、違う版の物として記録される事を防ぎます。
 
-token は、頼む側でない所から来た頼みを断ります。再生するページは制御用の待ち受けに届きませんが、サービスと同じ network に居る物は届くためです。
+token は、頼む側でない所から来た頼みを断ります。再生するページは制御用の待ち受けに届きませんが、サービスと同じ network に居る物は届くためです。`GET /healthz` と `GET /__version` は token 無しで答えるので、その network に居る物は、版を読めます。
 
 ### 答え
 

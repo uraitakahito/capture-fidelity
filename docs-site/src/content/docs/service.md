@@ -28,7 +28,7 @@ Every option can be given as an environment variable instead.
 | `--max-wacz-bytes`   | `FIDELITY_MAX_WACZ_BYTES`   | 268435456          | Largest WACZ accepted.                                                                                                                                                                   |
 | `--fetch-timeout-ms` | `FIDELITY_FETCH_TIMEOUT_MS` | 30000              | Time allowed for fetching the WACZ.                                                                                                                                                      |
 
-`FIDELITY_TOKEN` (required) is the token callers send with `POST /checks`. It has no option, since
+`FIDELITY_TOKEN` (required, 32 characters or more) is the token callers send with `POST /checks`. It has no option, since
 options show up in the process list.
 
 An environment variable that is set but empty counts as not set.
@@ -74,7 +74,8 @@ content-type: application/json
 refused, so a result is never recorded under the wrong version.
 
 The token turns away requests that do not come from the caller. Pages being replayed cannot reach
-the control listener at all, but whatever shares a network with the service can.
+the control listener at all, but whatever shares a network with the service can. `GET /healthz` and
+`GET /__version` answer without a token, so whatever shares that network can read the versions.
 
 ### The answer
 
