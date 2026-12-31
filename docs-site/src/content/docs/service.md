@@ -58,7 +58,7 @@ The control listener answers three requests:
 ### The request
 
 ```json
-{ "waczUrl": "…", "attemptId": "…", "version": { "viewer": "v0.14.0", "judge": 1 } }
+{ "waczUrl": "…", "attemptId": "…", "version": { "viewer": "v0.14.0", "judge": 2 } }
 ```
 
 `version` is what the caller read from `/__version`; if it no longer matches, the request is

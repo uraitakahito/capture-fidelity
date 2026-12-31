@@ -49,7 +49,7 @@ node dist/main.js serve --cdp http://127.0.0.1:9222 --replay 192.0.2.1:18513 \
 ### 頼み
 
 ```json
-{ "waczUrl": "…", "attemptId": "…", "version": { "viewer": "v0.14.0", "judge": 1 } }
+{ "waczUrl": "…", "attemptId": "…", "version": { "viewer": "v0.14.0", "judge": 2 } }
 ```
 
 `version` は、頼む側が `/__version` から読んだ値です。今の値と合わなければ、頼みを断ります。結果が、違う版の物として記録される事を防ぎます。
