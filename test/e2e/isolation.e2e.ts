@@ -130,7 +130,8 @@ describe("assertIsolated", () => {
     } finally {
       await replayer.close();
       listener.closeAllConnections();
-      listener.close();
+      // 次の試験が、同じ番号ですぐ待ち受ける。閉じ終えるのを待つ
+      await new Promise((resolve) => listener.close(resolve));
     }
   });
 
@@ -150,7 +151,8 @@ describe("assertIsolated", () => {
     } finally {
       await replayer.close();
       listener.closeAllConnections();
-      listener.close();
+      // 次の試験が、同じ番号ですぐ待ち受ける。閉じ終えるのを待つ
+      await new Promise((resolve) => listener.close(resolve));
     }
   });
 
