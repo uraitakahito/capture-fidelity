@@ -59,8 +59,19 @@ export interface ReplayerOptions {
   host: ReplayHost;
   /** Chromium から見た、再生用の待ち受けの住所。 */
   address: ReplayAddress;
-  /** 手元で、確かめ用の待ち受けを置く住所 (再生用の待ち受けと同じ住所)。 */
+  /** 手元で、確かめ用の待ち受けを置く住所。 */
   listenHost: string;
+  /**
+   * Chromium から見た、確かめ用の待ち受けの住所。渡さなければ、再生用の待ち受けの host (`address.host`)。
+   * 再生用の待ち受けを、別の住所 (network の gateway) に出している時は、このサービスの口の住所を渡す
+   * (確かめ用の待ち受けに、Chromium が network の上で届きうる事が要る。src/service/self-address.ts)。
+   */
+  probeHost?: string;
+  /**
+   * ページから届いてはいけない URL (頼みを受ける待ち受けなど)。外へ出られない形の確かめで、
+   * どれにも届かない事を見る。届く物が在れば、再生しない。
+   */
+  forbidden?: readonly string[];
   /** 待つ長さ (ms)。渡さなければ既定。短くするのは、試験だけ。 */
   timings?: Partial<Timings>;
 }
@@ -312,8 +323,9 @@ export const replayerFor = async (
         datagrams.once("error", reject);
         datagrams.bind(0, options.listenHost, resolve);
       });
-      const canaryUrl = `http://${options.address.host}:${String((canary.address() as AddressInfo).port)}/canary`;
-      const stun = `stun:${options.address.host}:${String(datagrams.address().port)}`;
+      const probeHost = options.probeHost ?? options.address.host;
+      const canaryUrl = `http://${probeHost}:${String((canary.address() as AddressInfo).port)}/canary`;
+      const stun = `stun:${probeHost}:${String(datagrams.address().port)}`;
       context = await browser.createBrowserContext();
       const page = await context.newPage();
       /** 開こうとして、止まった訳 (開けたら undefined)。 */
@@ -326,11 +338,17 @@ export const replayerFor = async (
       // 同じ住所の別の port には届かない (proxy の外に置いたのは、再生用の待ち受けだけ)。
       // 止まった訳が proxy でなければ (繋ぎに行って断られた・時間切れ)、旗は効いていない
       if ((await refusal(canaryUrl))?.includes(PROXY_REFUSED) !== true || hits.length > 0) {
-        throw notIsolated("同じ住所の、別の port");
+        throw notIsolated("このサービスの、別の port");
       }
       // loopback (Chromium と同じ所で待ち受ける CDP など) も、proxy の外に無い
       if ((await refusal(LOOPBACK_PROBE))?.includes(PROXY_REFUSED) !== true) {
         throw notIsolated("loopback");
+      }
+      // 名指しの、届いてはいけない所 (頼みを受ける待ち受けなど) にも、届かない
+      for (const url of options.forbidden ?? []) {
+        if ((await refusal(url))?.includes(PROXY_REFUSED) !== true) {
+          throw notIsolated("届いてはいけない待ち受け");
+        }
       }
       // 再生用の待ち受けには届く (知らない path なので 404)。止まった移動の後始末が、次の文書に
       // 掛からないように、新しいページで開く

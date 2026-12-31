@@ -10,6 +10,7 @@ import { unzipSync } from "fflate";
 import { type CdxjEntry, CdxjError, parseCdxj, timestampOf } from "./cdxj.js";
 import { type CaptureFacts, readCaptureFacts, WaczError } from "./facts.js";
 import { gunzipMember, parseWarcRecord, WarcError, type WarcRecord } from "./warc.js";
+import { locateZipEntry } from "./zip-entry.js";
 
 const DATAPACKAGE_PATH = "datapackage.json";
 const INDEX_PATH = "indexes/index.cdxj";
@@ -38,7 +39,18 @@ export type PictureProblem =
  * - problem: 項目は在るのに、絵を辿れなかった
  */
 export type StagePicture =
-  | { kind: "picture"; webp: Uint8Array; date: string }
+  | {
+      kind: "picture";
+      webp: Uint8Array;
+      date: string;
+      /** その絵のレコードの id (`urn:uuid:…`)。 */
+      record: string;
+      /**
+       * 絵のレコード (gzip の member) が、WACZ の file のどこに在るか。WARC が ZIP の中で圧縮されて
+       * いる時・ZIP の目次を読めない時は undefined (位置では読めない)。
+       */
+      location: { waczOffset: number; waczLength: number } | undefined;
+    }
   | { kind: "skipped"; reason: string }
   | { kind: "none" }
   | { kind: "problem"; problem: PictureProblem };
@@ -139,7 +151,19 @@ export const openWacz = (bytes: Uint8Array): Wacz => {
         record.headers.get("content-type") === "image/webp" &&
         record.body.length === entry.bytes &&
         isWebp(record.body);
-      if (named) return { kind: "picture", webp: record.body, date: entry.date };
+      if (named) {
+        const warc = locateZipEntry(bytes, `${ARCHIVE_DIR}${line.filename}`);
+        return {
+          kind: "picture",
+          webp: record.body,
+          date: entry.date,
+          record: entry.record,
+          location:
+            warc?.method === 0
+              ? { waczOffset: warc.start + line.offset, waczLength: line.length }
+              : undefined,
+        };
+      }
       problem = "record-mismatch";
     }
     return { kind: "problem", problem };

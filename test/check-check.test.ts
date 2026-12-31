@@ -118,6 +118,13 @@ describe("checkWacz", () => {
     expect(result.report.page).toEqual({ url: PAGE_URL, date: PAGE_DATE });
     expect(result.report.browser).toEqual({ captured: PRODUCT, replayed: PRODUCT });
     expect(result.pictures.captured).toEqual(white);
+    // 撮った時の絵の在り処 (頼む側が、WACZ から位置で読むための物)
+    expect(result.captured).toEqual({
+      recordId: expect.stringMatching(/^urn:uuid:/) as unknown,
+      bytes: white.length,
+      waczOffset: expect.any(Number) as unknown,
+      waczLength: expect.any(Number) as unknown,
+    });
     expect(result.pictures.replayed).toEqual(white);
     expect(result.pictures.diff).toBeDefined();
   });

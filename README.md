@@ -3,8 +3,8 @@
 Checks how faithfully an archived page replays, by comparing the replay with the screenshot taken at capture time. Part of Web Capture.
 
 > [!NOTE]
-> Work in progress. A fidelity check can be run by hand on one or more WACZ files (below). There
-> is no service yet.
+> Work in progress. A fidelity check can be run by hand on WACZ files, or asked of the service
+> over HTTP (both below). There is no container image yet.
 
 ## What a fidelity check does
 
@@ -60,7 +60,67 @@ This prints one line per WACZ and writes `out/index.html`, with `report.json` an
 `--min-compared` set the thresholds (below). A file that cannot be read is skipped, and the command then
 exits with 1; the report still covers the rest.
 
-### Thresholds
+## Running the service
+
+`node dist/main.js serve` waits for requests to check one WACZ at a time. It needs the same
+isolated Chromium as `check`, and connects to it anew for every request, checking the isolation
+each time.
+
+```sh
+node dist/main.js serve --cdp http://127.0.0.1:9222 --replay 192.0.2.1:18513 \
+  --wacz-origin http://store.example:8333
+```
+
+| Option               | Environment variable        | Default            | Meaning                                                                                          |
+| -------------------- | --------------------------- | ------------------ | ------------------------------------------------------------------------------------------------ |
+| `--cdp`              | `FIDELITY_CDP_URL`          | (required)         | Chromium's CDP endpoint.                                                                         |
+| `--replay`           | `FIDELITY_REPLAY`           | (required)         | `host:port` of the replay listener, as Chromium sees it.                                         |
+| `--replay-listen`    | `FIDELITY_REPLAY_LISTEN`    | host of `--replay` | The local address the replay listener binds to, when it differs (a published port, for example). |
+| `--control`          | `FIDELITY_CONTROL`          | `127.0.0.1:18500`  | `host:port` the control listener binds to.                                                       |
+| `--wacz-origin`      | `FIDELITY_WACZ_ORIGIN`      | (required)         | The one origin (`http://host:port`) WACZ files may be fetched from.                              |
+| `--max-wacz-bytes`   | `FIDELITY_MAX_WACZ_BYTES`   | 268435456          | Largest WACZ accepted.                                                                           |
+| `--fetch-timeout-ms` | `FIDELITY_FETCH_TIMEOUT_MS` | 30000              | Time allowed for fetching the WACZ.                                                              |
+
+The service holds no keys. The caller passes a URL the service can fetch as it is (a presigned
+URL); the service never logs it and never returns it.
+
+### The control listener
+
+| Request          | Answer                                                                                                                           |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /healthz`   | `{"status":"ok"}`                                                                                                                |
+| `GET /__version` | Its own version, the fidelity version (viewer tag and judge version), the thresholds, and the Chromium it can reach (or `null`). |
+| `POST /checks`   | Checks one WACZ. One at a time.                                                                                                  |
+
+`POST /checks` takes `{"waczUrl": "…", "attemptId": "…", "version": {"viewer": "v0.14.0", "judge": 1}}`.
+`version` is what the caller read from `/__version`; if it no longer matches, the request is
+refused, so a result is never recorded under the wrong version.
+
+A result comes back as `200` with the verdict, the numbers, the requests that failed in the
+replay (URLs without their query), where the screenshot from capture time lies in the WACZ
+(offset and length), and the pictures the verdict needs as base64 WebP (`replayed`, and `diff`
+unless the verdict is Same; none at all when there was no screenshot to compare with).
+
+Anything else is an error, `{"error": "<word>"}`, and never contains a URL:
+
+| Status | `error`                                                                  | Worth retrying?                         |
+| ------ | ------------------------------------------------------------------------ | --------------------------------------- |
+| 400    | `bad-request`, `url-not-allowed`                                         | No.                                     |
+| 409    | `version-mismatch` (the answer carries the current `version`)            | No; read `/__version` again.            |
+| 422    | `wacz-unreadable`, `wacz-too-large`, `wacz-redirected`, `wacz-not-found` | No.                                     |
+| 429    | `busy`                                                                   | Yes, a little later.                    |
+| 502    | `wacz-forbidden`, `wacz-unreachable`, `wacz-timeout`                     | Yes; `wacz-forbidden` with a fresh URL. |
+| 503    | `chromium-unavailable`, `not-isolated`, `replay-unreachable`             | Yes, once it is fixed.                  |
+
+If the caller closes the connection, the check is abandoned.
+
+The control listener must not be reachable from the pages being replayed. Before each check the
+service confirms, from inside Chromium, that it is not.
+
+## Thresholds
+
+`check` takes the thresholds as options. The service always uses the defaults; they are part of
+the judge version.
 
 | Option            | Default | Meaning                                                                                                                          |
 | ----------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------- |

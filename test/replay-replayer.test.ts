@@ -116,6 +116,28 @@ describe("replayerFor", () => {
     expect(host.opened).toBe(0);
   });
 
+  it("名指しの、届いてはいけない待ち受けに届く Chromium は、通さない (再生もしない)", async () => {
+    const FORBIDDEN = "http://192.0.2.9:18600/healthz";
+    const host = fakeHost();
+    // ほかは外へ出られない形のとおりだが、名指しの待ち受けにだけ届く
+    const browser = fakeBrowser((url) => (url === FORBIDDEN ? 200 : isolatedAnswers(200)(url)));
+    const replayer = await replayerFor(browser, { ...optionsFor(host), forbidden: [FORBIDDEN] });
+
+    expect(await problemOf(replayer.replay(REQUEST))).toBe("not-isolated");
+    expect(browser.visited).toContain(FORBIDDEN);
+    expect(host.opened).toBe(0);
+  });
+
+  it("名指しの待ち受けに届かなければ、確かめは通る", async () => {
+    const FORBIDDEN = "http://192.0.2.9:18600/healthz";
+    const host = fakeHost();
+    const browser = fakeBrowser(isolatedAnswers(200));
+    const replayer = await replayerFor(browser, { ...optionsFor(host), forbidden: [FORBIDDEN] });
+
+    expect(await problemOf(replayer.assertIsolated())).toBe("resolved");
+    expect(browser.visited).toContain(FORBIDDEN);
+  });
+
   it("再生用の待ち受けに届かない Chromium は host-unreachable", async () => {
     const host = fakeHost();
     const browser = fakeBrowser(() => PROXY_REFUSED);

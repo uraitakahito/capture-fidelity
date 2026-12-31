@@ -1,3 +1,5 @@
+import { gunzipSync } from "node:zlib";
+import { unzipSync, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { WaczError } from "../src/wacz/facts.js";
 import { isWebp, openWacz, RecordUnreachable } from "../src/wacz/wacz.js";
@@ -70,7 +72,35 @@ describe("stagePicture", () => {
 
     const picture = afterLoad(makeWacz({ records: [pageRecord(), shotRecord(webp)] }));
 
-    expect(picture).toEqual({ kind: "picture", webp, date: SHOT_DATE });
+    expect(picture).toMatchObject({ kind: "picture", webp, date: SHOT_DATE, record: SHOT_RECORD });
+  });
+
+  it("絵のレコードが、WACZ の file のどこに在るかを返す (その位置を切って解けば、絵のレコード)", () => {
+    const webp = fakeWebp();
+    const wacz = makeWacz({ records: [pageRecord(), shotRecord(webp)] });
+
+    const picture = afterLoad(wacz);
+
+    if (picture.kind !== "picture" || picture.location === undefined) {
+      throw new Error("位置が返らなかった");
+    }
+    const { waczOffset, waczLength } = picture.location;
+    const record = gunzipSync(wacz.subarray(waczOffset, waczOffset + waczLength));
+    expect(record.toString("latin1")).toContain(`WARC-Record-ID: <${SHOT_RECORD}>`);
+    // レコードの終わり (空の 2 行) の前が、絵そのもの
+    expect(
+      Buffer.compare(record.subarray(record.length - 4 - webp.length, record.length - 4), webp),
+    ).toBe(0);
+  });
+
+  it("WARC が ZIP の中で圧縮されていれば、絵は返すが、位置は返さない", () => {
+    const stored = makeWacz({ records: [pageRecord(), shotRecord()] });
+    // 同じ中身を、WARC も圧縮して入れ直す
+    const compressed = zipSync(unzipSync(stored), { level: 6 });
+
+    const picture = afterLoad(compressed);
+
+    expect(picture).toMatchObject({ kind: "picture", record: SHOT_RECORD, location: undefined });
   });
 
   it("BrowserHive が残さなかった時点は、訳を返す", () => {
@@ -215,7 +245,7 @@ describe("stagePicture", () => {
 
     const picture = afterLoad(makeWacz({ records: [pageRecord(), decoy, shotRecord(webp)] }));
 
-    expect(picture).toEqual({ kind: "picture", webp, date: SHOT_DATE });
+    expect(picture).toMatchObject({ kind: "picture", webp, date: SHOT_DATE, record: SHOT_RECORD });
   });
 
   it("索引の行の長さが 0 なら no-index-line", () => {
