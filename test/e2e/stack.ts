@@ -4,10 +4,13 @@
  * 起こす Chromium は 5 つ。外へ出られない形が、欠けを見分けられるかを見るために、欠けた物も起こす。
  *
  *   isolated     起動の旗・管理の policy・resolver 無し (本番と同じ形)
- *   open         旗も policy も無く、resolver も既定のまま (service worker のための旗だけ)。対照
+ *   open         旗も policy も無く、resolver が在る (service worker のための旗だけ)。対照
  *   noLoopback   旗から `<-loopback>` を抜いた物 (loopback が proxy の外に残る)
  *   noPolicy     旗だけで、policy が無い物 (WebRTC の UDP が出る)
  *   controlOpen  旗の proxy の外に、制御用の待ち受けの番号も置いた物 (ページから、頼みを受ける待ち受けに届く)
+ *
+ * open に渡す resolver は、同じ network に置く使い捨ての container (resolver.ts)。試験の 2 つの名前だけに
+ * 答え、どこへも回さない。network が配る resolver は名前を外へ回すので、使わない。
  *
  * isolated と open は、Chromium の net-log を container の中の file に書く (名前を引いたか・UDP を
  * 送ったかを、試験が読む)。
@@ -15,6 +18,7 @@
  * 環境変数:
  *   FIDELITY_E2E_CHROMIUM_IMAGE  Chromium の image (CDP を 9222 で待ち受け、CHROMIUM_EXTRA_ARGS の旗を
  *                                Chromium に渡す物)。要る。
+ *   FIDELITY_E2E_NODE_IMAGE      resolver を動かす image (node 26)。既定は docker.io/library/node:26-alpine。
  *   FIDELITY_E2E_CONTAINER_CLI   container を動かす命令。既定は `container` (Apple Container)。
  *
  * network の番地は固定 (見本の WACZ のページが、この番地の待ち受けへ繋ごうとするため)。
@@ -24,6 +28,7 @@ import { execFile } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { TestProject } from "vitest/node";
 import { isolationArgs, MANAGED_POLICY, replayOrigin } from "../../src/replay/chromium.js";
@@ -38,6 +43,8 @@ const REPLAY_PORT = 18513;
 const CONTROL_PORT = 18519;
 /** CDP を、host の loopback のこの番号から出す (isolated から順に)。 */
 const CDP_PORT = 19531;
+/** resolver の source の在る folder。container に、読むだけで渡す。 */
+const RESOLVER_DIR = fileURLToPath(new URL(".", import.meta.url));
 /** Chromium の image が、管理の policy を読む folder。 */
 const POLICY_DIR = "/etc/chromium/policies/managed";
 
@@ -76,11 +83,25 @@ const waitForCdp = async (url: string): Promise<void> => {
   }
 };
 
+/** 起こした container の、この network での住所。 */
+const addressOf = async (cli: string, name: string): Promise<string> => {
+  const deadline = Date.now() + 15_000;
+  for (;;) {
+    const { stdout } = await run(cli, ["inspect", name]);
+    // .0 (network) と .1 (host) のほか
+    const found = /\b192\.168\.212\.(?![01]\b)\d+\b/.exec(stdout)?.[0];
+    if (found !== undefined) return found;
+    if (Date.now() >= deadline) throw new Error(`container の住所が分からない: ${name}`);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+};
+
 export default async function setup(project: TestProject): Promise<() => Promise<void>> {
   const image = process.env["FIDELITY_E2E_CHROMIUM_IMAGE"];
   if (image === undefined || image === "") {
     throw new Error("FIDELITY_E2E_CHROMIUM_IMAGE に、Chromium の image を渡すこと");
   }
+  const nodeImage = process.env["FIDELITY_E2E_NODE_IMAGE"] ?? "docker.io/library/node:26-alpine";
   const cli = process.env["FIDELITY_E2E_CONTAINER_CLI"] ?? "container";
   const id = String(Date.now() % 1_000_000);
   const network = `fidelity-e2e-${id}`;
@@ -126,6 +147,14 @@ export default async function setup(project: TestProject): Promise<() => Promise
 
   try {
     await run(cli, ["network", "create", "--internal", "--subnet", SUBNET, network]);
+    const resolver = `${network}-resolver`;
+    await run(cli, [
+      ...["run", "-d", "--rm", "--name", resolver, "--network", network, "--no-dns"],
+      ...["-c", "1", "-m", "256M", "-v", `${RESOLVER_DIR}:/e2e:ro`],
+      ...[nodeImage, "node", "/e2e/resolver.ts"],
+    ]);
+    started.push(resolver);
+    const resolverAddress = await addressOf(cli, resolver);
     const cdp: Partial<Stack["cdp"]> = {};
     const containers: Partial<Stack["containers"]> = {};
     for (const [index, variant] of variants.entries()) {
@@ -146,8 +175,8 @@ export default async function setup(project: TestProject): Promise<() => Promise
         "-p",
         `127.0.0.1:${String(port)}:9222`,
         ...(variant.policy ? ["-v", `${policyDir}:${POLICY_DIR}`] : []),
-        // resolver を渡さない (名前を引く問い合わせの行き先を、作らない)
-        ...(variant.dns ? [] : ["--no-dns"]),
+        // 対照のほかには resolver を渡さない (名前を引く問い合わせの行き先を、作らない)
+        ...(variant.dns ? ["--dns", resolverAddress] : ["--no-dns"]),
         "-e",
         `CHROMIUM_EXTRA_ARGS=${variant.args.join(" ")}`,
         image,

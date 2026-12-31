@@ -60,10 +60,11 @@ describe("network", () => {
       `${replayOrigin(stack().address)}/`,
     ]);
 
-    // 何で止まったかを残す (名前が引けたかどうかは、network の resolver の作りで変わる)
     console.log(`外へ: 番地 → ${String(byAddress)}・名前 → ${String(byName)}`);
     expect(byAddress).toBeTypeOf("string");
     expect(byName).toBeTypeOf("string");
+    // 名前は引けている (対照の resolver が答える)。止めたのは network で、resolver の無さではない
+    expect(byName).not.toContain("ERR_NAME_NOT_RESOLVED");
     // 対照: host の待ち受けには届く (知らない path なので 404)
     expect(hostListener).toBe(404);
   });

@@ -214,13 +214,17 @@ replay leaves nothing behind for the next, and that the service answers over HTT
 that it refuses a Chromium whose pages can reach the control listener.
 
 It starts five throwaway Chromium containers on a host-only network and removes them afterwards.
+One of them runs without the protections, as the contrast, and may look names up: a sixth container
+is a small resolver that answers the two names the tests use and forwards nothing.
 It needs:
 
 - `pnpm run viewer:fetch` first,
 - a container runtime that can create a host-only network (written for Apple Container's
   `container network create --internal`; `FIDELITY_E2E_CONTAINER_CLI` names the command),
 - `FIDELITY_E2E_CHROMIUM_IMAGE`: a Chromium image that serves CDP on port 9222 and passes
-  `CHROMIUM_EXTRA_ARGS` to Chromium.
+  `CHROMIUM_EXTRA_ARGS` to Chromium,
+- a Node.js 26 image for the resolver (`FIDELITY_E2E_NODE_IMAGE`, by default
+  `docker.io/library/node:26-alpine`).
 
 These tests are not part of `pnpm run check` and do not run in CI.
 
