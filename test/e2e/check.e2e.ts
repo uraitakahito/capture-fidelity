@@ -101,7 +101,7 @@ describe("動かないページ", () => {
 
 describe("倍率 2 で撮ったページ", () => {
   // BrowserHive の節目の絵は、倍率に依らず窓の大きさ (1280 × 800) で残る。再生の絵も、その大きさで撮る。
-  // 倍率 1 の絵と違って、2 枚の圧縮のされ方が揃わない (帯ごと撮ってから切り出す) ので、既定の線で見る
+  // 撮った時の絵は Chromium が、再生の絵は sharp が圧縮するので、画素までは同じにならない。既定の線で見る
   it("再生の絵は、撮った時の絵と合う (「同じ」)", async () => {
     const result = await checkWacz(await fixture("static-2x"), replayer, DEFAULT_THRESHOLDS);
 

@@ -36,13 +36,22 @@ export const imageSize = async (bytes: Uint8Array): Promise<{ width: number; hei
   }
 };
 
-/** 絵の file から矩形を切り出して、画素を欠かさない WebP (lossless) にする。絵の外に出る矩形は断る。 */
-export const cropToLosslessWebp = async (bytes: Uint8Array, rect: Rect): Promise<Uint8Array> => {
+/**
+ * 絵の file から矩形を切り出して、WebP にする。絵の外に出る矩形は断る。
+ *
+ * WebP の圧縮は 16 画素の升ごとなので、圧縮した後に切り出すと、升の位置が、そこだけを撮った絵とずれる。
+ * 画素を欠かさない絵 (PNG) を渡し、切り出した後に 1 度だけ圧縮すること。
+ */
+export const cropToWebp = async (
+  bytes: Uint8Array,
+  rect: Rect,
+  quality: number,
+): Promise<Uint8Array> => {
   try {
     return new Uint8Array(
       await sharp(bytes)
         .extract({ left: rect.x, top: rect.y, width: rect.width, height: rect.height })
-        .webp({ lossless: true })
+        .webp({ quality })
         .toBuffer(),
     );
   } catch {

@@ -13,8 +13,8 @@
  * - 絵の形式と品質は、撮った時 (BrowserHive) と同じ (WebP・品質 80)。スクロールバーを隠す CSS も同じ。
  * - 絵の大きさは、倍率に依らず、撮った時の窓の大きさ (CSS の px)。BrowserHive が残す絵がそうなので、
  *   揃える。倍率 1 では、枠の所を切って (`clip`) 撮る。`clip` は倍率を落とす事が在る (BrowserHive が
- *   Chrome 156 で測った) ので、倍率が 1 でなければ、BrowserHive と同じに `clip` を渡さず、帯ごと撮ってから
- *   枠の所を切り出す。
+ *   Chrome 156 で測った) ので、倍率が 1 でなければ、BrowserHive と同じに `clip` を渡さず、帯ごと PNG で撮り、
+ *   枠の所を切り出してから圧縮する (先に圧縮すると、圧縮の升が帯のぶんずれる)。
  */
 import { createSocket } from "node:dgram";
 import { createServer } from "node:http";
@@ -25,7 +25,7 @@ import puppeteer, {
   type Frame,
   type Page,
 } from "puppeteer-core";
-import { cropToLosslessWebp, imageSize } from "../compare/image.js";
+import { cropToWebp, imageSize } from "../compare/image.js";
 import type { Rect } from "../compare/pixels.js";
 import { type ReplayAddress, replayOrigin } from "./chromium.js";
 import { VIEWER_FILES } from "../viewer/lock.js";
@@ -552,6 +552,8 @@ export const replayerFor = async (
               `${String(request.viewport.width)}x${String(request.viewport.height)} にならない`,
           );
         }
+        // 帯の高さが小数なら、切り上げたぶん枠が高くなり、次の周の sameSize が断る (frame-size)。
+        // なので、ここを通った枠の上端は画素の境に在り、絵を切り出してもページは半画素ずれない
         bandHeight = Math.ceil(box.y);
         await page.goto("about:blank").catch(() => undefined);
       }
@@ -617,8 +619,9 @@ export const replayerFor = async (
       const clipped = request.devicePixelRatio === 1;
       const shot = await session
         .send("Page.captureScreenshot", {
-          ...SCREENSHOT,
-          ...(clipped && { clip: { x: box.x, y: box.y, ...request.viewport, scale: 1 } }),
+          ...(clipped
+            ? { ...SCREENSHOT, clip: { x: box.x, y: box.y, ...request.viewport, scale: 1 } }
+            : { format: "png" }),
         })
         .catch((error: unknown) => {
           throw new ReplayError("screenshot", `絵を撮れなかった: ${messageOf(error)}`);
@@ -638,11 +641,11 @@ export const replayerFor = async (
       }
       const webp = clipped
         ? taken
-        : await cropToLosslessWebp(taken, {
-            x: Math.round(box.x),
-            y: Math.round(box.y),
-            ...request.viewport,
-          }).catch((error: unknown) => {
+        : await cropToWebp(
+            taken,
+            { x: Math.round(box.x), y: Math.round(box.y), ...request.viewport },
+            SCREENSHOT.quality,
+          ).catch((error: unknown) => {
             throw new ReplayError("screenshot", messageOf(error));
           });
       return {
