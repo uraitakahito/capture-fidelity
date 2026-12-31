@@ -318,9 +318,9 @@ export const replayerFor = async (
     open.add(context);
     return context;
   };
+  /** 1 度だけ閉じる (繋ぎを切る時に閉じた物を、試行の終わりにもう 1 度閉じに行かない)。 */
   const closeContext = async (context: BrowserContext): Promise<void> => {
-    open.delete(context);
-    await context.close().catch(() => undefined);
+    if (open.delete(context)) await context.close().catch(() => undefined);
   };
   if (options.disposeLeftovers === true) {
     const keep = browser.defaultBrowserContext();

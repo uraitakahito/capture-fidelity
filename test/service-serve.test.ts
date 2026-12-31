@@ -172,13 +172,16 @@ describe("startService", () => {
     });
     let connecting: (() => void) | undefined;
     let release: ((replayer: Awaited<ReturnType<Connect>>) => void) | undefined;
-    const origin = await start(
-      () =>
-        new Promise((resolve) => {
-          release = resolve;
-          connecting?.();
-        }),
-    );
+    let connects = 0;
+    const origin = await start(() => {
+      connects += 1;
+      // 2 度目からは、すぐ繋がる
+      if (connects > 1) return Promise.resolve(fake.replayer);
+      return new Promise((resolve) => {
+        release = resolve;
+        connecting?.();
+      });
+    });
     const reached = new Promise<void>((resolve) => {
       connecting = resolve;
     });
@@ -203,8 +206,9 @@ describe("startService", () => {
     await expect.poll(() => fake.state.closed).toBe(1);
     expect(asserted).toBe(0);
     expect(fake.state.replays).toBe(0);
-    // 塞がったままにならない
-    await expect.poll(async () => (await post(origin)).status).not.toBe(429);
+    // 塞がったままにならない (次の頼みは、確かめまで進む)
+    await expect.poll(async () => (await post(origin)).status).toBe(422);
+    expect(asserted).toBe(1);
   });
 
   it("このサービスの住所に待ち受けを置けなければ、起きる時に断る", async () => {
