@@ -27,6 +27,7 @@ import puppeteer, {
 import { imageSize } from "../compare/image.js";
 import type { Rect } from "../compare/pixels.js";
 import { type ReplayAddress, replayOrigin } from "./chromium.js";
+import { VIEWER_FILES } from "../viewer/lock.js";
 import type { ReplayHost } from "./host.js";
 import { type SettleLimits, type SettleResult, waitSettled } from "./settle.js";
 
@@ -169,13 +170,21 @@ export const replayedUrl = (url: string): string | undefined =>
 /**
  * その要求を、「通信が静まったか」の数えに入れるか。
  *
- * 数えるのは、再生するページの要求 (記録から答える要求と、外へ出ようとする要求)。**ビューア自身の要求は
- * 数えない**: ビューアは、再生用の待ち受けの origin へ、集まりの情報を聞く要求 (`…/w/api/c/…`) を出し、
- * それが終わらないまま残る事が在る (Chromium 156・capture-player v0.14.0 で見た。残ると、動かないページでも
- * 通信が静まらず、待ちが、いつも最長で終わる)。撮った時 (BrowserHive) には、ビューアは居ない。
+ * **ビューア自身の要求は数えない**: ビューアは、再生用の待ち受けへ、集まりの情報を聞く要求 (`…/w/api/c/…`)
+ * を出し、それが終わらないまま残る事が在る (Chromium 156・capture-player v0.14.0 で見た。残ると、動かない
+ * ページでも通信が静まらず、待ちが、いつも最長で終わる)。撮った時 (BrowserHive) には、ビューアは居ない。
+ *
+ * 外すのは、ビューアの物だと知っている形だけ (ビューアの file・その試行の WACZ・`w/api/`)。知らない形は
+ * 数える: 書き換えの漏れたページの要求かもしれず、落とすと、読み込みの途中で絵を撮る。
+ *
+ * `base` は、その試行の URL の頭 (`http://host:port/<token>/`)。
  */
-export const countsForSettle = (url: string, origin: string): boolean =>
-  !url.startsWith(`${origin}/`) || replayedUrl(url) !== undefined;
+export const countsForSettle = (url: string, base: string): boolean => {
+  if (!url.startsWith(base)) return true;
+  const path = url.slice(base.length).split(/[?#]/)[0] ?? "";
+  const viewerFile = path === "" || (VIEWER_FILES as readonly string[]).includes(path);
+  return !viewerFile && !path.startsWith("wacz/") && !path.startsWith("w/api/");
+};
 
 /** ビューアを開く URL。 */
 export const viewerUrl = (
@@ -486,7 +495,7 @@ export const replayerFor = async (
       };
       page.on("request", (requested) => {
         noteOutside(requested.url());
-        if (!countsForSettle(requested.url(), origin)) return;
+        if (!countsForSettle(requested.url(), `${origin}${opened.path}`)) return;
         inflight.add(requested);
         lastNetwork = performance.now();
       });

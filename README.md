@@ -98,7 +98,7 @@ URL); the service never logs it and never returns it.
 | `GET /__version` | Its own version, the fidelity version (viewer tag and judge version), the thresholds, and the Chromium it can reach (or `null`). |
 | `POST /checks`   | Checks one WACZ. One at a time.                                                                                                  |
 
-`POST /checks` takes `{"waczUrl": "…", "attemptId": "…", "version": {"viewer": "v0.14.0", "judge": 1}}`.
+`POST /checks` takes `{"waczUrl": "…", "attemptId": "…", "version": {"viewer": "v0.14.0", "judge": 2}}`.
 `version` is what the caller read from `/__version`; if it no longer matches, the request is
 refused, so a result is never recorded under the wrong version.
 

@@ -90,28 +90,42 @@ describe("toPictureRect", () => {
 
 describe("countsForSettle", () => {
   const ORIGIN = "http://192.0.2.1:18513";
+  const TOKEN = `${ORIGIN}/0123456789abcdef0123456789abcdef/`;
 
-  it("再生するページの要求 (記録から答える要求) は数える", () => {
-    expect(
-      countsForSettle(`${ORIGIN}/token/w/id-1/20261230201202mp_/https://example.test/`, ORIGIN),
-    ).toBe(true);
-    expect(
-      countsForSettle(
-        `${ORIGIN}/token/w/id-1/20261230201202im_/https://example.test/a.png`,
-        ORIGIN,
-      ),
-    ).toBe(true);
+  it("ビューア自身の要求だと知っている形は、数えない", () => {
+    for (const path of [
+      "",
+      "?source=x&embed=replayonly",
+      "index.html",
+      "ui.js",
+      "sw.js?serveIndex=1",
+      "wacz/archive.wacz",
+      "w/api/c/id-1?all=1",
+    ]) {
+      expect(countsForSettle(`${TOKEN}${path}`, TOKEN), path).toBe(false);
+    }
   });
 
-  it("ビューア自身の要求 (集まりの情報を聞く API・ビューアの file・WACZ) は数えない", () => {
-    expect(countsForSettle(`${ORIGIN}/token/w/api/c/id-1?all=1`, ORIGIN)).toBe(false);
-    expect(countsForSettle(`${ORIGIN}/token/ui.js`, ORIGIN)).toBe(false);
-    expect(countsForSettle(`${ORIGIN}/token/wacz/archive.wacz`, ORIGIN)).toBe(false);
+  it("再生するページの要求 (記録から答える要求。:hash の付く形も) は数える", () => {
+    for (const path of [
+      "w/id-1/20261230201202mp_/https://example.test/",
+      "w/id-1/20261230201202im_/https://example.test/a.png",
+      "w/id-1/:0123abcd/20261230201202js_/https://example.test/a.js",
+    ]) {
+      expect(countsForSettle(`${TOKEN}${path}`, TOKEN), path).toBe(true);
+    }
+  });
+
+  it("知らない形は数える (書き換えの漏れた、ページの要求かもしれない)", () => {
+    expect(countsForSettle(`${TOKEN}slow`, TOKEN)).toBe(true);
+    expect(countsForSettle(`${TOKEN}w/id-1/other`, TOKEN)).toBe(true);
+    expect(countsForSettle(`${ORIGIN}/slow`, TOKEN)).toBe(true);
+    // ビューアの file と同じ名でも、試行の頭の下でなければ、ビューアの物ではない
+    expect(countsForSettle(`${ORIGIN}/ui.js`, TOKEN)).toBe(true);
   });
 
   it("外へ出ようとする要求は数える (止められて、すぐ終わる)", () => {
-    expect(countsForSettle("https://other.example/a", ORIGIN)).toBe(true);
-    // 再生用の待ち受けと、頭の字だけが同じ別の origin
-    expect(countsForSettle("http://192.0.2.1:18513.evil.test/a", ORIGIN)).toBe(true);
+    expect(countsForSettle("https://other.example/a", TOKEN)).toBe(true);
+    expect(countsForSettle("http://192.0.2.1:18513.evil.test/ui.js", TOKEN)).toBe(true);
   });
 });
