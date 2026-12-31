@@ -5,7 +5,11 @@ name: docs
 # Only on a release tag (v*), so the published docs are those of a released
 # version. A push to main does not publish: main also carries changes that are
 # not released yet. To publish again, dispatch on a tag
-# (gh workflow run docs.yml --ref vX.Y.Z).
+# (gh workflow run docs.yml --ref vX.Y.Z); dispatched on anything else, nothing runs.
+#
+# The repository needs two settings for this (README, "Documentation site"): Pages
+# with GitHub Actions as its source, and a v* tag rule on the github-pages
+# environment.
 # Pull requests get the read-only check in site.yml instead — building a
 # fork's branch here would let it choose what gets served.
 
@@ -16,8 +20,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 # One deployment at a time. Not cancel-in-progress: a half-finished deploy of
 # something published is worse than waiting.
@@ -28,8 +30,17 @@ concurrency:
 jobs:
   deploy:
     name: Build and deploy to GitHub Pages
+    # Only from a version tag, also when dispatched by hand: dispatched on a branch
+    # this job does not run, so main's docs cannot replace a released version's.
+    # (The github-pages environment allows only v* tags too; this does not rely on
+    # that setting alone.)
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url || steps.deployment-retry-1.outputs.page_url || steps.deployment-retry-2.outputs.page_url }}
@@ -48,6 +59,16 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: docs-site/package-lock.json
+
+      # The same check the Release workflow makes: do not publish the docs of a tag
+      # that is not the version in package.json.
+      - name: The tag is the version in package.json
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match package.json version ${version}"
+            exit 1
+          fi
 
       - name: Install documentation dependencies
         run: npm ci --prefix docs-site

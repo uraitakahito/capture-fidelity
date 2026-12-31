@@ -19,11 +19,12 @@ pnpm run viewer:fetch   # 固定した capture-player のビューアを viewer/
 
 ## 本物の Chromium に当てる試験
 
-`pnpm run test:e2e` は、[test/fixtures](https://github.com/uraitakahito/capture-fidelity/blob/main/test/fixtures/README.md) のアーカイブを、本物の Chromium で再生します。見るのは、次の 3 つです。
+`pnpm run test:e2e` は、[test/fixtures](https://github.com/uraitakahito/capture-fidelity/blob/main/test/fixtures/README.md) のアーカイブを、本物の Chromium で再生します。見るのは、次の 4 つです。
 
 - 結果
 - 外へ出られない形の Chromium が、何も外へ出さない事（旗の無い Chromium・loopback の決まりの無い Chromium・policy の無い Chromium を断る事も）
 - 1 つの再生が、次の再生に何も残さない事
+- サービスが HTTP で答える事（ページから制御用の待ち受けに届く Chromium を断る事も）
 
 試験は、host だけに届く network の上に、使い捨ての Chromium の container を 5 つ起こし、終わったら消します。要る物は、次のとおりです。
 

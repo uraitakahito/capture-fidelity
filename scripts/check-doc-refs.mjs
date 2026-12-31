@@ -12,6 +12,9 @@
  * on both languages makes for bad Japanese; keeping the pages in step is a
  * human job, keeping them from vanishing is this one.
  *
+ * When the site has been built, it also checks that the links in the body of the
+ * built Japanese pages stay under /ja/ (see below).
+ *
  * The scripts this was copied from also check `#region` snippets and `src/….ts`
  * paths written in the docs. These docs have neither, and a check with nothing
  * to check is worse than no check: it is green for ever and reads as coverage.
@@ -20,7 +23,7 @@
  * problems so CI fails the pull request. To see it work: rename one page under
  * ja/ and run it again.
  */
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -49,6 +52,45 @@ for (const page of ja) {
     problems.push(`${page} is missing (ja/${page} has no English original)`);
   }
 }
+// In the built site, a link in the body of a Japanese page must stay in Japanese.
+// The plugin that rewrites body links (docs-site/src/plugins/hast-rebase-links.ts)
+// learns the page's language from a value that is not part of a documented API; if
+// that value stops arriving, Japanese pages quietly link to the English ones. Only
+// checked when the site has been built (`pnpm run site:check` builds first).
+const DIST_JA = resolve(ROOT, "docs-site/dist/ja");
+const BASE = "/capture-fidelity/";
+if (existsSync(DIST_JA)) {
+  const pageNames = new Set(
+    en.map((page) => page.replace(/\.mdx?$/, "").replace(/(^|\/)index$/, "")),
+  );
+  const htmlFiles = readdirSync(DIST_JA, { withFileTypes: true, recursive: true }).filter(
+    (entry) => entry.isFile() && entry.name === "index.html",
+  );
+  let checked = 0;
+  for (const entry of htmlFiles) {
+    const file = join(entry.parentPath, entry.name);
+    const html = readFileSync(file, "utf8");
+    // The article body only: the navigation carries links of its own.
+    const body = /<main[\s\S]*<\/main>/.exec(html)?.[0] ?? "";
+    const content = body.slice(body.indexOf("sl-markdown-content"));
+    for (const match of content.matchAll(/href="(\/capture-fidelity\/[^"#]*)/g)) {
+      const target = match[1].slice(BASE.length).replace(/\/$/, "");
+      // A link to one of the pages (not to an asset) that does not go through /ja/.
+      if (pageNames.has(target)) {
+        problems.push(
+          `${relative(ROOT, file)} links to ${match[1]} (a Japanese page must link to ${BASE}ja/${target})`,
+        );
+      }
+      checked += 1;
+    }
+  }
+  if (htmlFiles.length > 0 && checked === 0) {
+    problems.push(
+      "no body link was found in the built Japanese pages (the check found nothing to check)",
+    );
+  }
+}
+
 // Zero pages would pass both loops above without having compared anything.
 if (en.length === 0) {
   problems.push(`no pages found in ${DOCS}`);
@@ -57,7 +99,9 @@ if (en.length === 0) {
 if (problems.length > 0) {
   console.error(`✗ doc check failed (${String(problems.length)} problem(s)):`);
   for (const problem of problems) console.error(`  - ${problem}`);
-  console.error("\nEvery page must exist in both languages, under the same file name.");
+  console.error(
+    "\nEvery page must exist in both languages, under the same file name, and a Japanese page must link to Japanese pages.",
+  );
   process.exit(1);
 }
 

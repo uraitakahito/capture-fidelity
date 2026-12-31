@@ -27,7 +27,8 @@ The viewer is pinned in `viewer.lock.json` by tag, commit and SHA-256. To move t
 [test/fixtures](https://github.com/uraitakahito/capture-fidelity/blob/main/test/fixtures/README.md)
 in real Chromiums. It checks the results, that an isolated Chromium lets nothing out (and that a
 Chromium started without the flags, without the loopback rule or without the policy is refused),
-and that one replay leaves nothing behind for the next.
+that one replay leaves nothing behind for the next, and that the service answers over HTTP —
+including that it refuses a Chromium whose pages can reach the control listener.
 
 It starts five throwaway Chromium containers on a host-only network and removes them afterwards.
 It needs:

@@ -91,8 +91,8 @@ anything arrives over UDP, capture-fidelity does not replay. The service answers
 `not-isolated`, or with `replay-unreachable` when Chromium cannot reach the replay listener.
 
 The [end-to-end tests](/development/) check, in real Chromiums, that an isolated Chromium lets
-nothing out, and that a Chromium started without the flags, without the loopback rule or without
-the policy is refused.
+nothing out, and that a Chromium is refused when it was started without the flags, without the
+loopback rule or without the policy, or when its pages can reach the control listener.
 
 ## What the viewer cannot stop
 

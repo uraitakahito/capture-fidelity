@@ -67,7 +67,7 @@ network と resolver は、capture-fidelity の居る所からは見えません
 
 初めの 3 つのどれかに届いた時・止めたのが proxy でなかった時・UDP で何かが届いた時は、再生しません。サービスは、`503` の `not-isolated` を返します。Chromium から再生用の待ち受けに届かない時は、`replay-unreachable` を返します。
 
-[本物の Chromium に当てる試験](/development/)が、外へ出られない形の Chromium が何も外へ出さない事と、旗の無い Chromium・loopback の決まりの無い Chromium・policy の無い Chromium を断る事を見ます。
+[本物の Chromium に当てる試験](/development/)が、外へ出られない形の Chromium が何も外へ出さない事と、旗の無い Chromium・loopback の決まりの無い Chromium・policy の無い Chromium・ページから制御用の待ち受けに届く Chromium を断る事を見ます。
 
 ## ビューアが止められない物
 

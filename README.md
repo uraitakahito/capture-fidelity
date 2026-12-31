@@ -217,6 +217,10 @@ These tests are not part of `pnpm run check` and do not run in CI.
 own). `npm ci --prefix docs-site` once, then `pnpm run site:check` builds it and checks that every
 page exists in both languages. The `docs` workflow publishes it from version tags.
 
+Publishing needs two repository settings: GitHub Pages with "GitHub Actions" as its source, and,
+on the `github-pages` environment, a deployment rule that allows `v*` tags (a new repository
+allows only the `main` branch, and a deployment from a tag is then refused).
+
 ### Releasing
 
 The version is the `version` in `package.json`; the tag is that version with a `v` in front.
