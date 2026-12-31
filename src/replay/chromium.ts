@@ -1,9 +1,11 @@
 /**
  * 再生に使う Chromium を、再生用の待ち受けのほかに届かなくする起動の旗。
  *
- * 再生するページは、よそで書かれた JS を動かす。service worker が記録から答えるのは、ページが
- * 普通に出す要求だけで、WebSocket・sandbox の iframe・worker・WebRTC などは service worker を
- * 通らずに外へ出ようとする。それを止めるのは、ビューアではなく、この旗と network の側。
+ * 再生するページは、よそで書かれた JS を動かす。ビューアは、ページの要求の多くを記録から答えるが
+ * (合成の見本 test/fixtures/pages/egress では、fetch・絵・beacon・WebSocket・worker・sandbox の iframe
+ * からの要求は、旗の無い Chromium でも受け側に届かなかった。capture-player v0.14.0 で見た事で、試験が
+ * 確かめているのは、次の 2 つが抜ける事だけ)、WebRTC の UDP と、名前の問い合わせは、ビューアを抜ける。ビューアが何を捕まえるかには頼らない。止めるのは、この旗と
+ * network の側。
  *
  * - `--proxy-server` を、誰も待ち受けていない所 (container の中の loopback の 9 番) に向ける。
  *   proxy を通る要求は、みな `ERR_PROXY_CONNECTION_FAILED` で終わる。名前も引きに行かない。

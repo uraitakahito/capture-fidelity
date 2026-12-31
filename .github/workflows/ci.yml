@@ -1,7 +1,8 @@
-# Two jobs. `check` runs what `pnpm run check` runs — types, lint, format, the
+# Three jobs. `check` runs what `pnpm run check` runs — types, lint, format, the
 # vitest suite and the build — one step at a time, so a failure names its step.
 # `viewer` downloads the pinned capture-player viewer from its release and checks
 # it against viewer.lock.json; it is a separate job because it needs the network.
+# `image` builds the service image and runs it once.
 name: CI
 
 on:
@@ -67,3 +68,17 @@ jobs:
 
       - name: The viewer's files are there
         run: ls -l viewer/index.html viewer/ui.js viewer/sw.js viewer/__version viewer/SOURCE.txt viewer/LICENSE
+
+  # Builds the service image and starts it once, so that the Dockerfile cannot rot
+  # unnoticed. The build itself fails if the notices the image must carry are missing.
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Build the image
+        run: docker build -t fidelity-service:ci --build-arg "GIT_REV=${GITHUB_SHA::7}" .
+
+      - name: The image runs
+        run: docker run --rm fidelity-service:ci chromium policy

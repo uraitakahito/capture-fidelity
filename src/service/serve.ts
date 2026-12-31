@@ -11,6 +11,7 @@ import { DEFAULT_THRESHOLDS, JUDGE_VERSION } from "../check/judge.js";
 import type { ReplayAddress } from "../replay/chromium.js";
 import { startReplayHost } from "../replay/host.js";
 import { connectReplayer, ReplayError } from "../replay/replayer.js";
+import { WaczError } from "../wacz/facts.js";
 import type { FidelityVersion } from "./answer.js";
 import { CheckUnavailable, startControl } from "./control.js";
 
@@ -48,10 +49,13 @@ export interface Service {
   close: () => Promise<void>;
 }
 
+/** CDP の待ち受けの、版を答える URL (`--cdp` の終わりに `/` が付いていても、同じ URL になる)。 */
+export const versionUrl = (cdpUrl: string): string => new URL("/json/version", cdpUrl).href;
+
 /** CDP の待ち受けに聞いた、Chromium の版 (`Chrome/156.0.0.0`)。届かなければ undefined。 */
 export const chromiumProduct = async (cdpUrl: string): Promise<string | undefined> => {
   try {
-    const response = await fetch(`${cdpUrl}/json/version`, { signal: AbortSignal.timeout(3_000) });
+    const response = await fetch(versionUrl(cdpUrl), { signal: AbortSignal.timeout(3_000) });
     if (!response.ok) return undefined;
     const body = (await response.json()) as { Browser?: unknown };
     return typeof body.Browser === "string" ? body.Browser : undefined;
@@ -109,7 +113,7 @@ export const startService = async (options: ServeOptions): Promise<Service> => {
         // ページから届いてはいけない所: 頼みを受ける待ち受けと、Chromium の CDP (このサービスが繋ぐ住所)
         forbidden: [
           `http://${controlHost}:${String(controlPort)}/healthz`,
-          `${options.cdpUrl}/json/version`,
+          versionUrl(options.cdpUrl),
         ],
         // この Chromium は、このサービスだけが使う。前の繋ぎの閉じ損ねた試行が在れば、先に片付ける
         disposeLeftovers: true,
@@ -133,7 +137,21 @@ export const startService = async (options: ServeOptions): Promise<Service> => {
           error.problem === "host-unreachable" ? "replay-unreachable" : "not-isolated",
         );
       }
-      const result = await checkWacz(wacz, replayer, DEFAULT_THRESHOLDS);
+      let result: CheckResult;
+      try {
+        result = await checkWacz(wacz, replayer, DEFAULT_THRESHOLDS);
+      } catch (error) {
+        // 再生の途中で Chromium が居なくなると、繋ぎの誤りが、そのまま出てくる事が在る。
+        // 読めない WACZ・頼む側がやめた、でなければ、Chromium に届くかを見て、やり直せる誤りにする
+        if (
+          !(error instanceof WaczError) &&
+          !signal.aborted &&
+          (await chromiumProduct(options.cdpUrl)) === undefined
+        ) {
+          throw new CheckUnavailable("chromium-unavailable");
+        }
+        throw error;
+      }
       // 再生が開けなかった訳が、Chromium が居なくなった事なら、判定にしない (やり直せる誤りにする)
       const { verdict } = result.report;
       if (

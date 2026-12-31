@@ -6,11 +6,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { checkWacz } from "../../src/check/check.js";
 import { replayOrigin } from "../../src/replay/chromium.js";
 import type { ReplayHost } from "../../src/replay/host.js";
-import { viewerUrl } from "../../src/replay/replayer.js";
+import { connectReplayer, viewerUrl } from "../../src/replay/replayer.js";
 import { timestampOf } from "../../src/wacz/cdxj.js";
 import { openWacz } from "../../src/wacz/wacz.js";
 import { connect, fixture, netLogOf, stack, startHost, STRICT } from "./helpers.js";
-import type { Stack } from "./stack.js";
+import type { Variant } from "./stack.js";
 
 let host: ReplayHost;
 
@@ -23,10 +23,7 @@ afterAll(async () => {
 });
 
 /** その Chromium のページで URL を開く。開けたら HTTP の状態、開けなければ止まった訳。 */
-const openIn = async (
-  chromium: keyof Stack["cdp"],
-  urls: readonly string[],
-): Promise<(number | string)[]> => {
+const openIn = async (chromium: Variant, urls: readonly string[]): Promise<(number | string)[]> => {
   const browser = await puppeteer.connect({
     browserURL: stack().cdp[chromium],
     defaultViewport: null,
@@ -73,7 +70,7 @@ describe("network", () => {
 });
 
 describe("assertIsolated", () => {
-  const refusal = async (chromium: keyof Stack["cdp"]): Promise<unknown> => {
+  const refusal = async (chromium: Variant): Promise<unknown> => {
     const replayer = await connect(host, chromium);
     try {
       return await replayer.assertIsolated().then(
@@ -101,6 +98,60 @@ describe("assertIsolated", () => {
       problem: "not-isolated",
       message: expect.stringContaining("loopback") as unknown,
     });
+  });
+
+  // controlOpen は、外へ出られない形と同じ旗に、制御用の待ち受けの番号だけを proxy の外に足した物。
+  // 「届いてはいけない待ち受け」の確かめだけが、この Chromium を見分ける
+  it("制御用の番号だけが proxy の外に在る Chromium は、名指さなければ通る (ほかの確かめは効いている)", async () => {
+    expect(await refusal("controlOpen")).toBe("passed");
+  });
+
+  it("同じ Chromium を、頼みを受ける待ち受けを名指して確かめると、その確かめで断る", async () => {
+    const { host: address, port } = stack().control;
+    const listener = createHttp((_req, res) => res.end("control"));
+    await new Promise<void>((resolve) => listener.listen(port, address, resolve));
+    const replayer = await connectReplayer({
+      cdpUrl: stack().cdp.controlOpen,
+      host,
+      address: stack().address,
+      listenHost: stack().address.host,
+      forbidden: [`http://${address}:${String(port)}/healthz`],
+    });
+    try {
+      const outcome = await replayer.assertIsolated().then(
+        () => "passed",
+        (error: unknown) => error,
+      );
+
+      expect(outcome).toMatchObject({
+        problem: "not-isolated",
+        message: expect.stringContaining("届いてはいけない待ち受け") as unknown,
+      });
+    } finally {
+      await replayer.close();
+      listener.closeAllConnections();
+      listener.close();
+    }
+  });
+
+  it("外へ出られない形の Chromium は、同じ待ち受けを名指しても通る", async () => {
+    const { host: address, port } = stack().control;
+    const listener = createHttp((_req, res) => res.end("control"));
+    await new Promise<void>((resolve) => listener.listen(port, address, resolve));
+    const replayer = await connectReplayer({
+      cdpUrl: stack().cdp.isolated,
+      host,
+      address: stack().address,
+      listenHost: stack().address.host,
+      forbidden: [`http://${address}:${String(port)}/healthz`],
+    });
+    try {
+      await expect(replayer.assertIsolated()).resolves.toBeUndefined();
+    } finally {
+      await replayer.close();
+      listener.closeAllConnections();
+      listener.close();
+    }
   });
 
   it("管理の policy の無い Chromium は断る (WebRTC の UDP が出る)", async () => {

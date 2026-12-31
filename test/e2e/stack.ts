@@ -1,12 +1,13 @@
 /**
  * e2e の試験の台: 外へ出られない network と、その上の使い捨ての Chromium を起こして、終わりに消す。
  *
- * 起こす Chromium は 4 つ。外へ出られない形が、欠けを見分けられるかを見るために、欠けた物も起こす。
+ * 起こす Chromium は 5 つ。外へ出られない形が、欠けを見分けられるかを見るために、欠けた物も起こす。
  *
  *   isolated     起動の旗・管理の policy・resolver 無し (本番と同じ形)
  *   open         旗も policy も無く、resolver も既定のまま (service worker のための旗だけ)。対照
  *   noLoopback   旗から `<-loopback>` を抜いた物 (loopback が proxy の外に残る)
  *   noPolicy     旗だけで、policy が無い物 (WebRTC の UDP が出る)
+ *   controlOpen  旗の proxy の外に、制御用の待ち受けの番号も置いた物 (ページから、頼みを受ける待ち受けに届く)
  *
  * isolated と open は、Chromium の net-log を container の中の file に書く (名前を引いたか・UDP を
  * 送ったかを、試験が読む)。
@@ -33,6 +34,8 @@ const run = promisify(execFile);
 const SUBNET = "192.168.212.0/24";
 const HOST = "192.168.212.1";
 const REPLAY_PORT = 18513;
+/** サービスの試験が、制御用の待ち受けを置く番号 (controlOpen の旗に書くので、決めておく)。 */
+const CONTROL_PORT = 18519;
 /** CDP を、host の loopback のこの番号から出す (isolated から順に)。 */
 const CDP_PORT = 19531;
 /** Chromium の image が、管理の policy を読む folder。 */
@@ -44,12 +47,16 @@ export const NET_LOG = "/tmp/net-log.json";
 export interface Stack {
   /** 再生用の待ち受けを置く住所 (Chromium から見た住所と同じ)。 */
   address: { host: string; port: number };
+  /** サービスの試験が、制御用の待ち受けを置く住所 (同じ host の、別の番号)。 */
+  control: { host: string; port: number };
   /** Chromium ごとの、CDP の待ち受け。 */
-  cdp: { isolated: string; open: string; noLoopback: string; noPolicy: string };
-  /** container を動かす命令と、Chromium ごとの container の名 (net-log を読むのに使う)。 */
+  cdp: Record<Variant, string>;
+  /** container を動かす命令と、Chromium ごとの container の名 (net-log を読む・住所を引くのに使う)。 */
   cli: string;
-  containers: { isolated: string; open: string; noLoopback: string; noPolicy: string };
+  containers: Record<Variant, string>;
 }
+
+export type Variant = "isolated" | "open" | "noLoopback" | "noPolicy" | "controlOpen";
 
 declare module "vitest" {
   interface ProvidedContext {
@@ -85,7 +92,7 @@ export default async function setup(project: TestProject): Promise<() => Promise
   await writeFile(join(policyDir, "capture-fidelity.json"), JSON.stringify(MANAGED_POLICY));
 
   const netLog = [`--log-net-log=${NET_LOG}`, "--net-log-capture-mode=Default"];
-  const variants: { key: keyof Stack["cdp"]; args: string[]; policy: boolean; dns: boolean }[] = [
+  const variants: { key: Variant; args: string[]; policy: boolean; dns: boolean }[] = [
     { key: "isolated", args: [...full, ...netLog], policy: true, dns: false },
     { key: "open", args: [secure, ...netLog], policy: false, dns: true },
     {
@@ -95,6 +102,14 @@ export default async function setup(project: TestProject): Promise<() => Promise
       dns: false,
     },
     { key: "noPolicy", args: full, policy: false, dns: false },
+    {
+      key: "controlOpen",
+      args: full.map((arg) =>
+        arg.startsWith("--proxy-bypass-list=") ? `${arg};${HOST}:${String(CONTROL_PORT)}` : arg,
+      ),
+      policy: true,
+      dns: false,
+    },
   ];
 
   const started: string[] = [];
@@ -144,6 +159,7 @@ export default async function setup(project: TestProject): Promise<() => Promise
     await Promise.all(Object.values(cdp).map(waitForCdp));
     project.provide("stack", {
       address,
+      control: { host: HOST, port: CONTROL_PORT },
       cdp: cdp as Stack["cdp"],
       cli,
       containers: containers as Stack["containers"],

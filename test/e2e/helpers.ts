@@ -6,7 +6,7 @@ import { inject } from "vitest";
 import { startReplayHost, type ReplayHost } from "../../src/replay/host.js";
 import { connectReplayer, type Replayer } from "../../src/replay/replayer.js";
 import { type NetLogFindings, readNetLog } from "./net-log.js";
-import { NET_LOG, type Stack } from "./stack.js";
+import { NET_LOG, type Stack, type Variant } from "./stack.js";
 
 export const stack = (): Stack => inject("stack");
 
@@ -18,11 +18,16 @@ export const fixture = async (name: string): Promise<Uint8Array> =>
 
 /** ビューアの folder (`pnpm run viewer:fetch` が置く)。 */
 const VIEWER_DIR = fileURLToPath(new URL("../../viewer", import.meta.url));
+export const viewerDir = VIEWER_DIR;
+
+/** ビューアの固定 (viewer.lock.json) の字。 */
+export const viewerLock = (): Promise<string> =>
+  readFile(fileURLToPath(new URL("../../viewer.lock.json", import.meta.url)), "utf8");
 
 export const startHost = (): Promise<ReplayHost> =>
   startReplayHost({ viewerDir: VIEWER_DIR, ...stack().address });
 
-export const connect = (host: ReplayHost, chromium: keyof Stack["cdp"]): Promise<Replayer> =>
+export const connect = (host: ReplayHost, chromium: Variant): Promise<Replayer> =>
   connectReplayer({
     cdpUrl: stack().cdp[chromium],
     host,

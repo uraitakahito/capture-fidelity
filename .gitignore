@@ -5,3 +5,6 @@ dist
 coverage
 # ビューア (capture-player の build の成果) は repo に入れない。`pnpm run viewer:fetch` が取る
 /viewer
+
+# 手元の一式 (scripts/stack.sh) が置く、Chromium の管理の policy
+/.stack

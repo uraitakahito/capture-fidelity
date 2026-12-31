@@ -5,9 +5,10 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { JUDGE_VERSION } from "../src/check/judge.js";
 import { type connectReplayer, ReplayError } from "../src/replay/replayer.js";
-import { type Service, startService } from "../src/service/serve.js";
+import { type Service, startService, versionUrl } from "../src/service/serve.js";
 import { VIEWER_FILES } from "../src/viewer/lock.js";
 import { startStore, type Store } from "./helpers/store.js";
+import { makeWacz } from "./helpers/wacz.js";
 
 type Connect = typeof connectReplayer;
 type ConnectOptions = Parameters<Connect>[0];
@@ -22,7 +23,7 @@ let viewerDir: string;
 let service: Service | undefined;
 
 beforeAll(async () => {
-  store = await startStore({ "bad.wacz": NOT_A_WACZ });
+  store = await startStore({ "bad.wacz": NOT_A_WACZ, "good.wacz": makeWacz() });
   viewerDir = await mkdtemp(join(tmpdir(), "capture-fidelity-serve-"));
   // 再生用の待ち受けは、起きる時にビューアの file を読む (中身は、この試験では使わない)
   for (const name of VIEWER_FILES) await writeFile(join(viewerDir, name), name);
@@ -209,6 +210,28 @@ describe("startService", () => {
     // 塞がったままにならない (次の頼みは、確かめまで進む)
     await expect.poll(async () => (await post(origin)).status).toBe(422);
     expect(asserted).toBe(1);
+  });
+
+  it("--cdp の終わりに / が付いていても、版を聞く URL は同じ", () => {
+    expect(versionUrl("http://192.0.2.5:9222")).toBe("http://192.0.2.5:9222/json/version");
+    expect(versionUrl("http://192.0.2.5:9222/")).toBe("http://192.0.2.5:9222/json/version");
+  });
+
+  it("確かめの途中で繋ぎの誤りが出て、Chromium に届かなければ、503 chromium-unavailable", async () => {
+    // 確かめは通るが、再生の部品が、訳に包まれていない誤り (繋ぎが切れた) を投げる。CDP には届かない
+    const fake = fakeReplayer(() => Promise.resolve());
+    const broken = {
+      ...fake.replayer,
+      get product(): string {
+        throw new Error("Protocol error: Connection closed");
+      },
+    };
+    const origin = await start(() => Promise.resolve(broken));
+
+    const response = await post(origin, "good.wacz");
+
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: "chromium-unavailable" });
   });
 
   it("このサービスの住所に待ち受けを置けなければ、起きる時に断る", async () => {
