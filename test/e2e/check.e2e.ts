@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { checkWacz } from "../../src/check/check.js";
+import { DEFAULT_THRESHOLDS } from "../../src/check/judge.js";
 import type { ReplayHost } from "../../src/replay/host.js";
 import type { Replayer } from "../../src/replay/replayer.js";
 import { dropRecords } from "./drop-records.js";
@@ -99,18 +100,22 @@ describe("動かないページ", () => {
 });
 
 describe("倍率 2 で撮ったページ", () => {
-  // BrowserHive の節目の絵は、この Chromium では倍率に依らず窓の大きさ (1280 × 800) で残る。
-  // 同じ作り方で再生の絵を撮る手がまだ無いので、比べずに「判じられない」にする
-  it("撮った時の絵が 窓 × 倍率 の大きさでないので、再生せずに「判じられない」", async () => {
-    const counting = countingReplays();
+  // BrowserHive の節目の絵は、倍率に依らず窓の大きさ (1280 × 800) で残る。再生の絵も、その大きさで撮る。
+  // 倍率 1 の絵と違って、2 枚の圧縮のされ方が揃わない (帯ごと撮ってから切り出す) ので、既定の線で見る
+  it("再生の絵は、撮った時の絵と合う (「同じ」)", async () => {
+    const result = await checkWacz(await fixture("static-2x"), replayer, DEFAULT_THRESHOLDS);
 
-    const result = await checkWacz(await fixture("static-2x"), counting.replayer, STRICT);
+    expect(result.report.verdict).toEqual({ verdict: "same" });
+    expect(result.report.numbers).toMatchObject({ total: 1280 * 800, compared: 1280 * 800 });
+  });
 
-    expect(result.report.verdict).toMatchObject({
-      verdict: "undetermined",
-      reason: "size-mismatch",
-    });
-    expect(counting.count()).toBe(0);
+  it("絵の記録を抜いた WACZ は「違いあり」", async () => {
+    const wacz = dropRecords(await fixture("static-2x"), [`${PAGES}/static/picture.png`]);
+
+    const result = await checkWacz(wacz, replayer, DEFAULT_THRESHOLDS);
+
+    expect(result.report.verdict).toEqual({ verdict: "differs", reason: "pixels" });
+    expect(result.report.replay?.notFound).toBe(false);
   });
 });
 

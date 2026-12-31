@@ -11,9 +11,10 @@
  *   ぶんだけ高くして、縮まない (枠が、撮った時の窓と同じ大きさで見える) ようにする。絵は、枠の所だけを
  *   切って撮る。
  * - 絵の形式と品質は、撮った時 (BrowserHive) と同じ (WebP・品質 80)。スクロールバーを隠す CSS も同じ。
- *   撮り方は同じでない: BrowserHive は窓をそのまま撮るが、ここは枠の所を切って (`clip`) 撮る。
- *   `clip` は倍率を落とす事が在る (BrowserHive が Chrome 156 で測った) ので、撮れた絵の大きさが
- *   窓 × 倍率 と合わなければ、絵を返さずに断る。
+ * - 絵の大きさは、倍率に依らず、撮った時の窓の大きさ (CSS の px)。BrowserHive が残す絵がそうなので、
+ *   揃える。倍率 1 では、枠の所を切って (`clip`) 撮る。`clip` は倍率を落とす事が在る (BrowserHive が
+ *   Chrome 156 で測った) ので、倍率が 1 でなければ、BrowserHive と同じに `clip` を渡さず、帯ごと撮ってから
+ *   枠の所を切り出す。
  */
 import { createSocket } from "node:dgram";
 import { createServer } from "node:http";
@@ -24,7 +25,7 @@ import puppeteer, {
   type Frame,
   type Page,
 } from "puppeteer-core";
-import { imageSize } from "../compare/image.js";
+import { cropToLosslessWebp, imageSize } from "../compare/image.js";
 import type { Rect } from "../compare/pixels.js";
 import { type ReplayAddress, replayOrigin } from "./chromium.js";
 import { VIEWER_FILES } from "../viewer/lock.js";
@@ -38,7 +39,7 @@ import { type SettleLimits, type SettleResult, waitSettled } from "./settle.js";
  * - frame-missing    ビューアが、再生の枠を出さなかった
  * - frame-size       再生の枠を、撮った時の窓の大きさに出来なかった
  * - load-timeout     再生のページの文書が、読める所まで来なかった
- * - screenshot       絵を撮れなかった (撮れた絵の大きさが、窓 × 倍率 と合わない時も)
+ * - screenshot       絵を撮れなかった (撮れた絵の大きさが、窓と合わない時も)
  */
 export type ReplayProblem =
   | "not-isolated"
@@ -117,7 +118,7 @@ export interface MovingRegion {
 }
 
 export interface ReplayResult {
-  /** 再生の絵 (WebP・品質 80)。 */
+  /** 再生の絵 (WebP)。窓と同じ大きさ。 */
   webp: Uint8Array;
   settle: SettleResult;
   /** 動く所 (動画・canvas・動いている animation)。絵の画素で、絵の内に切ってある。 */
@@ -195,16 +196,18 @@ export const viewerUrl = (
   `${origin}${attempt.path}?source=${encodeURIComponent(attempt.waczPath)}&embed=replayonly` +
   `#view=replay&url=${encodeURIComponent(request.pageUrl)}&ts=${request.timestamp}`;
 
-/** ページの要素の矩形 (CSS の px) を、絵の画素の矩形にして、絵の内に切る。絵の外なら undefined。 */
+/**
+ * ページの要素の矩形 (CSS の px) を、絵の画素の矩形にして、絵の内に切る。絵の外なら undefined。
+ * 絵は窓と同じ大きさなので、倍率は掛けない。
+ */
 export const toPictureRect = (
   css: { left: number; top: number; right: number; bottom: number },
   viewport: { width: number; height: number },
-  ratio: number,
 ): Rect | undefined => {
-  const left = Math.max(0, Math.floor(css.left * ratio));
-  const top = Math.max(0, Math.floor(css.top * ratio));
-  const right = Math.min(Math.round(viewport.width * ratio), Math.ceil(css.right * ratio));
-  const bottom = Math.min(Math.round(viewport.height * ratio), Math.ceil(css.bottom * ratio));
+  const left = Math.max(0, Math.floor(css.left));
+  const top = Math.max(0, Math.floor(css.top));
+  const right = Math.min(viewport.width, Math.ceil(css.right));
+  const bottom = Math.min(viewport.height, Math.ceil(css.bottom));
   if (right <= left || bottom <= top) return undefined;
   return { x: left, y: top, width: right - left, height: bottom - top };
 };
@@ -463,7 +466,6 @@ export const replayerFor = async (
             bottom: dy + Math.min(innerBox.height, item.bottom),
           },
           request.viewport,
-          request.devicePixelRatio,
         );
         if (rect !== undefined) moving.push({ kind: item.kind, rect });
       }
@@ -612,28 +614,37 @@ export const replayerFor = async (
         () => false,
       );
       const { moving, notFound } = await inspect(frame, box, request);
+      const clipped = request.devicePixelRatio === 1;
       const shot = await session
         .send("Page.captureScreenshot", {
           ...SCREENSHOT,
-          clip: { x: box.x, y: box.y, ...request.viewport, scale: 1 },
+          ...(clipped && { clip: { x: box.x, y: box.y, ...request.viewport, scale: 1 } }),
         })
         .catch((error: unknown) => {
           throw new ReplayError("screenshot", `絵を撮れなかった: ${messageOf(error)}`);
         });
-      const webp = Buffer.from(shot.data, "base64");
-      // clip は倍率を落とす事が在る。撮れた絵の大きさを、窓 × 倍率 と照らす
-      const size = await imageSize(webp).catch(() => undefined);
-      const wanted = {
-        width: Math.round(request.viewport.width * request.devicePixelRatio),
-        height: Math.round(request.viewport.height * request.devicePixelRatio),
-      };
+      const taken = Buffer.from(shot.data, "base64");
+      // 切り出す前に、撮れた絵が窓の CSS の px と同じ大きさかを見る (違えば、切る所がずれる)
+      const wanted = clipped
+        ? request.viewport
+        : { width: request.viewport.width, height: request.viewport.height + bandHeight };
+      const size = await imageSize(taken).catch(() => undefined);
       if (size?.width !== wanted.width || size.height !== wanted.height) {
         throw new ReplayError(
           "screenshot",
           `撮れた絵が ${size === undefined ? "開けない" : `${String(size.width)}x${String(size.height)}`} で、` +
-            `窓 × 倍率 の ${String(wanted.width)}x${String(wanted.height)} と合わない`,
+            `窓の ${String(wanted.width)}x${String(wanted.height)} と合わない`,
         );
       }
+      const webp = clipped
+        ? taken
+        : await cropToLosslessWebp(taken, {
+            x: Math.round(box.x),
+            y: Math.round(box.y),
+            ...request.viewport,
+          }).catch((error: unknown) => {
+            throw new ReplayError("screenshot", messageOf(error));
+          });
       return {
         webp,
         settle,

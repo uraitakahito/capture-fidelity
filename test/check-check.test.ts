@@ -353,13 +353,12 @@ describe("checkWacz", () => {
   });
 
   it("倍率をいくつも持つ取り込みは、最後の倍率で再生する (BrowserHive が絵を残す回)", async () => {
-    // 窓 16x16・倍率 [1, 2] なので、撮った時の絵は 32x32
-    const data = new Uint8Array(32 * 32 * 4).fill(255);
-    const large = await encodeLosslessWebp({ width: 32, height: 32, data });
-    const replayer = replayerOf(shown(large));
+    // 絵は、倍率に依らず窓の大きさ (16x16)
+    const white = await picture(WHITE);
+    const replayer = replayerOf(shown(white));
 
     const result = await checkWacz(
-      waczWith(large, capture(settings([1, 2]))),
+      waczWith(white, capture(settings([1, 2]))),
       replayer,
       THRESHOLDS,
     );
@@ -368,12 +367,13 @@ describe("checkWacz", () => {
     expect(verdictOf(result)).toEqual({ verdict: "same" });
   });
 
-  it("撮った時の絵が、窓 × 倍率 の大きさでなければ、再生せずに「判じられない」", async () => {
-    const white = await picture(WHITE);
-    const replayer = replayerOf(shown(white));
+  it("撮った時の絵が、窓の大きさでなければ、再生せずに「判じられない」", async () => {
+    // 窓は 16x16 なのに、絵は 32x32
+    const data = new Uint8Array(32 * 32 * 4).fill(255);
+    const large = await encodeLosslessWebp({ width: 32, height: 32, data });
+    const replayer = replayerOf(shown(large));
 
-    // 窓 16x16・倍率 2 なのに、絵は 16x16
-    const result = await checkWacz(waczWith(white, capture(settings([2]))), replayer, THRESHOLDS);
+    const result = await checkWacz(waczWith(large, capture(settings([2]))), replayer, THRESHOLDS);
 
     expect(result.report.verdict).toMatchObject({
       verdict: "undetermined",

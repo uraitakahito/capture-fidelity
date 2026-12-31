@@ -1,6 +1,11 @@
 import sharp, { type WebpOptions } from "sharp";
 import { describe, expect, it } from "vitest";
-import { decodeImage, encodeLosslessWebp, ImageError } from "../src/compare/image.js";
+import {
+  cropToLosslessWebp,
+  decodeImage,
+  encodeLosslessWebp,
+  ImageError,
+} from "../src/compare/image.js";
 import { comparePixels, type Pixels } from "../src/compare/pixels.js";
 
 /** 左半分が赤・右半分が青の絵 (透過なし)。 */
@@ -68,5 +73,40 @@ describe("encodeLosslessWebp", () => {
     const decoded = await decodeImage(await encodeLosslessWebp(original));
 
     expect(comparePixels(original, decoded, { tolerance: 0 }).different).toBe(0);
+  });
+});
+
+describe("cropToLosslessWebp", () => {
+  /** 上から 3 行が赤、残りが 1 画素ごとに違う色の絵。 */
+  const banded = (): Pixels => {
+    const data = new Uint8Array(16 * 11 * 4);
+    for (let at = 0; at < 16 * 11; at += 1) {
+      data.set(at < 16 * 3 ? [255, 0, 0, 255] : [at % 256, (at * 7) % 256, 40, 255], at * 4);
+    }
+    return { width: 16, height: 11, data };
+  };
+
+  it("矩形の所だけを、画素を欠かさずに切り出す (上の帯を落とす)", async () => {
+    const original = banded();
+
+    const cropped = await decodeImage(
+      await cropToLosslessWebp(await encodeLosslessWebp(original), {
+        x: 0,
+        y: 3,
+        width: 16,
+        height: 8,
+      }),
+    );
+
+    const below = { width: 16, height: 8, data: original.data.subarray(16 * 3 * 4) };
+    expect(comparePixels(below, cropped, { tolerance: 0 }).different).toBe(0);
+  });
+
+  it("絵の外に出る矩形は断る", async () => {
+    const webp = await encodeLosslessWebp(banded());
+
+    await expect(cropToLosslessWebp(webp, { x: 0, y: 4, width: 16, height: 8 })).rejects.toThrow(
+      ImageError,
+    );
   });
 });
