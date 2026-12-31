@@ -3,3 +3,6 @@ node_modules
 coverage
 pnpm-lock.yaml
 /viewer
+# 説明書の site (docs-site/) の、Astro が作る物と、npm の lock
+.astro
+package-lock.json

@@ -33,6 +33,10 @@
     "Chromium に CDP で繋いで動かす (src/replay/replayer.ts だけが使う)。Chromium を持ってくる puppeteer ではなく、",
     "持ってこない puppeteer-core。Chromium は、外へ出られない形で、別に起こす (src/replay/chromium.ts)。",
     "",
+    "## site:build・site:check",
+    "説明書の site (docs-site/。root とは別の npm の project) を建てる。先に `npm ci --prefix docs-site`。",
+    "site:check は、建てた後に、英語と日本語のページが対になっているかを見る (scripts/check-doc-refs.mjs)。check には入らない。",
+    "",
     "## pnpm の版",
     "packageManager が唯一の出どころ。CI (pnpm/action-setup) もここから読む。"
   ],
@@ -57,7 +61,9 @@
     "format:check": "prettier --check .",
     "check": "pnpm run typecheck && pnpm run lint && pnpm run format:check && pnpm test && pnpm run build",
     "viewer:fetch": "pnpm run build && node --enable-source-maps dist/main.js viewer fetch",
-    "viewer:update": "pnpm run build && node --enable-source-maps dist/main.js viewer update"
+    "viewer:update": "pnpm run build && node --enable-source-maps dist/main.js viewer update",
+    "site:build": "npm --prefix docs-site run build",
+    "site:check": "pnpm run site:build && node scripts/check-doc-refs.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
