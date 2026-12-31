@@ -115,8 +115,8 @@ Anything else is an error, `{"error": "<word>"}`, and never contains a URL:
 | 409    | `version-mismatch` (the answer carries the current `version`)            | No; read `/__version` again.            |
 | 422    | `wacz-unreadable`, `wacz-too-large`, `wacz-redirected`, `wacz-not-found` | No.                                     |
 | 429    | `busy`                                                                   | Yes, a little later.                    |
-| 502    | `wacz-forbidden`, `wacz-unreachable`, `wacz-timeout`                     | Yes; `wacz-forbidden` with a fresh URL. |
 | 500    | `internal`                                                               | Unknown; it is a bug in the service.    |
+| 502    | `wacz-forbidden`, `wacz-unreachable`, `wacz-timeout`                     | Yes; `wacz-forbidden` with a fresh URL. |
 | 503    | `chromium-unavailable`, `not-isolated`, `replay-unreachable`             | Yes, once it is fixed.                  |
 
 If the caller closes the connection, the check is abandoned.
@@ -138,10 +138,15 @@ with Apple Container:
 pnpm run build                # stack.sh prints Chromium's flags and policy with it
 scripts/stack.sh build        # builds the image fidelity-service:dev
 FIDELITY_CHROMIUM_IMAGE=<the Chromium image BrowserHive captures with> \
-FIDELITY_WACZ_ORIGIN=http://store.example:8333 \
+FIDELITY_WACZ_ORIGIN=http://192.168.214.1:8333 \
   scripts/stack.sh up         # the control listener is then at http://127.0.0.1:18500
 scripts/stack.sh down
 ```
+
+The service container is on the host-only network and nowhere else, so the store it fetches WACZ
+files from has to be on the host: `FIDELITY_WACZ_ORIGIN` names it by the network's gateway
+address (`192.168.214.1` unless `FIDELITY_STACK_SUBNET` says otherwise), and the store has to
+listen there.
 
 Use the very Chromium image the captures were made with: a check is Undetermined when the
 Chromium versions differ. Nothing but the control listener is published to the host, and that

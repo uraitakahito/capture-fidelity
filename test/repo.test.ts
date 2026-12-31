@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { readFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 
@@ -41,5 +42,29 @@ describe("repo の無視の型", () => {
 
   it("根の viewer の下 (取ったビューアの置き場) は、無視される", async () => {
     expect(await ignored("viewer/index.html")).toBe(true);
+  });
+});
+
+describe("NOTICE の、image に入る物の版", () => {
+  // image は、sharp が読み込む libvips の束 (LGPL) を配る。NOTICE は、その source の在り処を版つきで指す。
+  // 依存を上げた時に、NOTICE の版が置いて行かれないように、lock の版と照らす。
+  it("libvips の束の版と source の在り処が、pnpm-lock.yaml の版と合う", async () => {
+    const lock = await readFile("pnpm-lock.yaml", "utf8");
+    const versions = new Set(
+      [...lock.matchAll(/'@img\/sharp-libvips-[a-z0-9-]+@(\d+\.\d+\.\d+)'/g)].map(
+        (match) => match[1],
+      ),
+    );
+    const notice = await readFile("NOTICE.md", "utf8");
+
+    expect([...versions]).toHaveLength(1);
+    const [version] = versions;
+    // 表の行: 包みの名・版・source の在り処
+    expect(notice).toMatch(
+      new RegExp(
+        `sharp-libvips-<platform>\`\\s*\\|\\s*${(version ?? "").replaceAll(".", "\\.")}\\s*\\|`,
+      ),
+    );
+    expect(notice).toContain(`https://github.com/lovell/sharp-libvips/tree/v${version ?? ""}`);
   });
 });

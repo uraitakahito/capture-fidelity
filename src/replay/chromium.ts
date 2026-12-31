@@ -3,8 +3,8 @@
  *
  * 再生するページは、よそで書かれた JS を動かす。ビューアは、ページの要求の多くを記録から答えるが
  * (合成の見本 test/fixtures/pages/egress では、fetch・絵・beacon・WebSocket・worker・sandbox の iframe
- * からの要求は、旗の無い Chromium でも受け側に届かなかった)、WebRTC の UDP と、名前の問い合わせは、
- * ビューアを抜ける (同じ試験で見た)。ビューアが何を捕まえるかには頼らない。止めるのは、この旗と
+ * からの要求は、旗の無い Chromium でも受け側に届かなかった。capture-player v0.14.0 で見た事で、試験が
+ * 確かめているのは、次の 2 つが抜ける事だけ)、WebRTC の UDP と、名前の問い合わせは、ビューアを抜ける。ビューアが何を捕まえるかには頼らない。止めるのは、この旗と
  * network の側。
  *
  * - `--proxy-server` を、誰も待ち受けていない所 (container の中の loopback の 9 番) に向ける。

@@ -64,12 +64,18 @@ COPY --from=builder /app/viewer ./viewer
 COPY package.json viewer.lock.json LICENSE NOTICE.md ./
 
 # The notices this image must carry: the viewer's licence and source pointer, and
-# the licences of the image library (sharp, and the prebuilt libvips it loads —
-# LGPL-3.0-or-later, with the list of what it contains in its README). Fail the
-# build if any of them is missing.
-RUN test -s viewer/LICENSE && test -s viewer/SOURCE.txt && test -s NOTICE.md \
+# what the image library needs. sharp (Apache-2.0) loads a prebuilt libvips
+# (@img/sharp-libvips-*, LGPL-3.0-or-later) whose README lists the libraries built
+# into it; NOTICE.md says where its source is. The texts of the LGPL-3.0 and of the
+# GPL-3.0 it refers to are copied from the base image. Fail the build if any of
+# these is missing.
+RUN mkdir licenses \
+    && cp /usr/share/common-licenses/LGPL-3 licenses/LGPL-3.0.txt \
+    && cp /usr/share/common-licenses/GPL-3 licenses/GPL-3.0.txt \
+    && test -s viewer/LICENSE && test -s viewer/SOURCE.txt && test -s NOTICE.md \
+    && test -s licenses/LGPL-3.0.txt && test -s licenses/GPL-3.0.txt \
     && test -s node_modules/sharp/LICENSE \
-    && ls node_modules/@img/sharp-libvips-*/README.md
+    && ls node_modules/@img/sharp-libvips-*/README.md node_modules/@img/sharp-libvips-*/versions.json
 
 USER node
 

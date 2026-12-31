@@ -27,7 +27,15 @@ carries `viewer/LICENSE`, `viewer/SOURCE.txt` and this notice (the build fails w
 
 It also contains the production dependencies, under `node_modules/` with their own licence files.
 One of them matters beyond its own terms: [sharp](https://sharp.pixelplumbing.com/) (Apache-2.0)
-loads a prebuilt libvips, distributed as `@img/sharp-libvips-<platform>` under
-LGPL-3.0-or-later. That package's `README.md`, which the image keeps, lists the libraries built
-into it and their licences. capture-fidelity loads libvips as a shared library and does not
-modify it.
+loads a prebuilt libvips.
+
+| Work                            | Version | Source                                                | License           |
+| ------------------------------- | ------- | ----------------------------------------------------- | ----------------- |
+| `@img/sharp-libvips-<platform>` | 1.3.5   | <https://github.com/lovell/sharp-libvips/tree/v1.3.5> | LGPL-3.0-or-later |
+
+That repository holds the scripts that build libvips and the libraries it is linked with; the
+package's `versions.json` (kept in the image) names the version of each, and its `README.md`
+(also kept) the licence of each. The image carries the texts of the LGPL-3.0 and of the GPL-3.0
+it refers to, as `licenses/LGPL-3.0.txt` and `licenses/GPL-3.0.txt`. capture-fidelity loads
+libvips as a shared library, from `node_modules/@img/`, and does not modify it; replacing that
+package replaces the library.
