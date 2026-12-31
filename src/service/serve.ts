@@ -29,6 +29,8 @@ export interface ServeOptions {
   self: string;
   /** 制御用の待ち受けを置く住所。 */
   control: { host: string; port: number };
+  /** `POST /checks` に要る token。 */
+  token: string;
   /** WACZ を取ってよい宛先 (`http://host:port`)。 */
   waczOrigin: string;
   maxWaczBytes: number;
@@ -174,6 +176,7 @@ export const startService = async (options: ServeOptions): Promise<Service> => {
       host: options.control.host,
       port: options.control.port,
       version,
+      token: options.token,
       describe: async () => ({
         name: "capture-fidelity",
         version: options.build.version,

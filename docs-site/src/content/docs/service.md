@@ -28,6 +28,9 @@ Every option can be given as an environment variable instead.
 | `--max-wacz-bytes`   | `FIDELITY_MAX_WACZ_BYTES`   | 268435456          | Largest WACZ accepted.                                                                                                                                                                   |
 | `--fetch-timeout-ms` | `FIDELITY_FETCH_TIMEOUT_MS` | 30000              | Time allowed for fetching the WACZ.                                                                                                                                                      |
 
+`FIDELITY_TOKEN` (required) is the token callers send with `POST /checks`. It has no option, since
+options show up in the process list.
+
 An environment variable that is set but empty counts as not set.
 
 The service holds no keys. The caller passes a URL the service can fetch as it is (a presigned
@@ -57,12 +60,21 @@ The control listener answers three requests:
 
 ### The request
 
+```http
+POST /checks
+authorization: Bearer <FIDELITY_TOKEN>
+content-type: application/json
+```
+
 ```json
 { "waczUrl": "…", "attemptId": "…", "version": { "viewer": "v0.14.0", "judge": 2 } }
 ```
 
 `version` is what the caller read from `/__version`; if it no longer matches, the request is
 refused, so a result is never recorded under the wrong version.
+
+The token turns away requests that do not come from the caller. Pages being replayed cannot reach
+the control listener at all, but whatever shares a network with the service can.
 
 ### The answer
 
@@ -84,6 +96,7 @@ Anything else is an error, `{"error": "<word>"}`, and never contains a URL.
 | Status | `error`                                                                  | Worth retrying?                         |
 | ------ | ------------------------------------------------------------------------ | --------------------------------------- |
 | 400    | `bad-request`, `url-not-allowed`                                         | No.                                     |
+| 401    | `unauthorized`                                                           | No; the token is missing or wrong.      |
 | 409    | `version-mismatch` (the answer carries the current `version`)            | No; read `/__version` again.            |
 | 422    | `wacz-unreadable`, `wacz-too-large`, `wacz-redirected`, `wacz-not-found` | No.                                     |
 | 429    | `busy`                                                                   | Yes, a little later.                    |
@@ -120,8 +133,8 @@ The repository's `Dockerfile` builds the image of the service. Its entry point i
 - **Listeners.** Inside the container both listeners bind every interface
   (`FIDELITY_CONTROL=0.0.0.0:18500`, `FIDELITY_REPLAY_LISTEN=0.0.0.0`): who can reach them is
   decided by how the ports are published.
-- **No default** for `FIDELITY_REPLAY`, `FIDELITY_CDP_URL` and `FIDELITY_WACZ_ORIGIN`; whoever
-  starts the container sets them.
+- **No default** for `FIDELITY_REPLAY`, `FIDELITY_CDP_URL`, `FIDELITY_WACZ_ORIGIN` and
+  `FIDELITY_TOKEN`; whoever starts the container sets them.
 
 ## A local stack
 
@@ -131,6 +144,7 @@ replays in, each in a container of its own, on a host-only network.
 ```sh
 export FIDELITY_CHROMIUM_IMAGE=…   # the Chromium image BrowserHive captures with
 export FIDELITY_WACZ_ORIGIN=http://192.168.214.1:8333
+export FIDELITY_TOKEN="$(openssl rand -hex 32)"
 pnpm run build                     # stack.sh prints Chromium's flags and policy with it
 scripts/stack.sh build
 scripts/stack.sh up
@@ -145,14 +159,16 @@ scripts/stack.sh down
 | `scripts/stack.sh down`   | Stops both and removes the network.                                                |
 | `scripts/stack.sh status` | Shows what is running.                                                             |
 
-| Environment variable      | Default                | Meaning                                                                                                                                                                                                                                                      |
-| ------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `FIDELITY_CHROMIUM_IMAGE` | (required for `up`)    | The Chromium image BrowserHive captures with: it serves CDP on port 9222 and passes `CHROMIUM_EXTRA_ARGS` to Chromium. A tag or a digest.                                                                                                                    |
-| `FIDELITY_WACZ_ORIGIN`    | (required for `up`)    | The one origin WACZ files may be fetched from, as `http://host:port`. The service container is on the host-only network alone, so the store must be on the host, named by the network's gateway address (`192.168.214.1` by default), and must listen there. |
-| `FIDELITY_IMAGE`          | `fidelity-service:dev` | The service image.                                                                                                                                                                                                                                           |
-| `FIDELITY_STACK_SUBNET`   | `192.168.214.0/24`     | The /24 of the host-only network.                                                                                                                                                                                                                            |
-| `FIDELITY_CONTROL_PORT`   | `18500`                | The port of the control listener, on the host's loopback.                                                                                                                                                                                                    |
-| `FIDELITY_CONTAINER_CLI`  | `container`            | The container command (Apple Container by default).                                                                                                                                                                                                          |
+| Environment variable      | Default                | Meaning                                                                                                                                                                                                                                                                               |
+| ------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FIDELITY_CHROMIUM_IMAGE` | (required for `up`)    | The Chromium image BrowserHive captures with: it serves CDP on port 9222 and passes `CHROMIUM_EXTRA_ARGS` to Chromium. A tag or a digest.                                                                                                                                             |
+| `FIDELITY_WACZ_ORIGIN`    | (required for `up`)    | The one origin WACZ files may be fetched from, as `http://host:port`. With `FIDELITY_STORE_NETWORK`, the store as it is known on that network. Without it, the store must be on the host, named by the network's gateway address (`192.168.214.1` by default), and must listen there. |
+| `FIDELITY_TOKEN`          | (required for `up`)    | The token callers must send with `POST /checks`.                                                                                                                                                                                                                                      |
+| `FIDELITY_STORE_NETWORK`  | (none)                 | An existing container network the store is on. The service joins it as well as the host-only network; Chromium does not.                                                                                                                                                              |
+| `FIDELITY_IMAGE`          | `fidelity-service:dev` | The service image.                                                                                                                                                                                                                                                                    |
+| `FIDELITY_STACK_SUBNET`   | `192.168.214.0/24`     | The /24 of the host-only network.                                                                                                                                                                                                                                                     |
+| `FIDELITY_CONTROL_PORT`   | `18500`                | The port of the control listener, on the host's loopback.                                                                                                                                                                                                                             |
+| `FIDELITY_CONTAINER_CLI`  | `container`            | The container command (Apple Container by default).                                                                                                                                                                                                                                   |
 
 How the two find each other: Chromium's flags name the replay listener, and the service is told
 where Chromium's CDP is, so each needs the other's address before it starts. Nothing is published
@@ -160,6 +176,11 @@ to the host for this; the two talk inside the network. A new network hands out a
 order, so the service (started first) gets `.2` and Chromium `.3`; the script checks that after
 starting them and gives up if it is not so. Only the control listener is published, on the host's
 loopback. CDP is not published at all.
+
+With `FIDELITY_STORE_NETWORK` the service has a second interface, and whatever is on that network
+can reach the control listener: the token is what turns it away. The replay listener binds the
+host-only address alone. The service does not forward packets, so Chromium gets no way out through
+it.
 
 What keeps Chromium in: the flags and the managed policy (both printed by
 `node dist/main.js chromium …`, which is why `pnpm run build` comes first), a host-only network,

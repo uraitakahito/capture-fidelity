@@ -60,7 +60,8 @@ const USAGE = `usage:
       [--max-wacz-bytes <数>] [--fetch-timeout-ms <数>]
       (旗の代わりに、環境変数 FIDELITY_CDP_URL・FIDELITY_REPLAY・FIDELITY_WACZ_ORIGIN・
        FIDELITY_REPLAY_LISTEN・FIDELITY_SELF・FIDELITY_CONTROL・FIDELITY_MAX_WACZ_BYTES・
-       FIDELITY_FETCH_TIMEOUT_MS。空の値は、無い物として扱う)`;
+       FIDELITY_FETCH_TIMEOUT_MS。空の値は、無い物として扱う)
+      FIDELITY_TOKEN (必ず要る): 頼みに要る token。旗では受けない (process の一覧に見えるため)`;
 
 /** 打ち方が違う。 */
 class UsageError extends Error {}
@@ -215,6 +216,12 @@ const serve = async (args: readonly string[]): Promise<number> => {
   if (cdpUrl === undefined || waczOrigin === undefined) {
     throw new UsageError("--cdp と --wacz-origin が要る");
   }
+  const token = env("FIDELITY_TOKEN");
+  if (token === undefined) throw new UsageError("環境変数 FIDELITY_TOKEN が要る");
+  // 見出しに載らない字が在ると、どの頼みも合わない
+  if (!/^[\x21-\x7e]+$/.test(token)) {
+    throw new UsageError("FIDELITY_TOKEN は、空白を含まない ASCII の字で書く");
+  }
   let origin: string;
   try {
     origin = new URL(waczOrigin).origin;
@@ -257,6 +264,7 @@ const serve = async (args: readonly string[]): Promise<number> => {
     replayListen: values["replay-listen"] ?? env("FIDELITY_REPLAY_LISTEN") ?? replay.host,
     self,
     control,
+    token,
     waczOrigin: origin,
     maxWaczBytes,
     fetchTimeoutMs,

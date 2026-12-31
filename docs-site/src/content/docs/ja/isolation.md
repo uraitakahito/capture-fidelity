@@ -23,7 +23,7 @@ node dist/main.js chromium args --replay <host:port>
 
 旗がする事は、次のとおりです。
 
-- `--proxy-server` を、誰も待ち受けていない所に向けます。proxy を通る要求は、みなそこで終わります。名前も引きに行きません。
+- `--proxy-server` を、誰も待ち受けていない所に向けます。proxy を通る要求は、全てそこで終わります。名前も引きに行きません。
 - `--proxy-bypass-list` で、再生用の待ち受け 1 つだけを、proxy の外に置きます。その中の `<-loopback>` は、loopback をひとりでに proxy の外に置く決まりを外します。Chromium の container の中の CDP の待ち受けに、ページから届かせないためです。
 - QUIC を使わせません。QUIC は UDP（User Datagram Protocol）を使い、UDP は proxy を通らないからです。
 - WebRTC（Web Real-Time Communication）に、proxy を通らない UDP を使わせません。**これは、旗だけでは効きません。** 下の policy が要ります。

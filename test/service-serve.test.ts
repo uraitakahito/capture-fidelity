@@ -22,6 +22,9 @@ let store: Store;
 let viewerDir: string;
 let service: Service | undefined;
 
+const TOKEN = "test-only";
+const AUTH = { authorization: `Bearer ${TOKEN}` };
+
 beforeAll(async () => {
   store = await startStore({ "bad.wacz": NOT_A_WACZ, "good.wacz": makeWacz() });
   viewerDir = await mkdtemp(join(tmpdir(), "capture-fidelity-serve-"));
@@ -47,6 +50,7 @@ const start = async (connect: Connect): Promise<string> => {
     replayListen: "127.0.0.1",
     self: "127.0.0.1",
     control: { host: "127.0.0.1", port: 0 },
+    token: TOKEN,
     waczOrigin: store.origin,
     maxWaczBytes: 1_000_000,
     fetchTimeoutMs: 2_000,
@@ -62,6 +66,7 @@ const start = async (connect: Connect): Promise<string> => {
 const post = (origin: string, name = "bad.wacz"): Promise<Response> =>
   fetch(`${origin}/checks`, {
     method: "POST",
+    headers: AUTH,
     body: JSON.stringify({ waczUrl: store.urlFor(name), attemptId: "a-1", version: VERSION }),
   });
 
@@ -193,7 +198,7 @@ describe("startService", () => {
     });
     const request = httpRequest(`${origin}/checks`, {
       method: "POST",
-      headers: { "content-length": Buffer.byteLength(body) },
+      headers: { "content-length": Buffer.byteLength(body), ...AUTH },
     });
     request.on("error", () => undefined);
     request.end(body);
@@ -243,6 +248,7 @@ describe("startService", () => {
         // この機械の口でない住所 (例に使う番地)
         self: "192.0.2.77",
         control: { host: "127.0.0.1", port: 0 },
+        token: TOKEN,
         waczOrigin: store.origin,
         maxWaczBytes: 1_000_000,
         fetchTimeoutMs: 2_000,

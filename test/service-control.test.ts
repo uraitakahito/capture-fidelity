@@ -11,6 +11,8 @@ import { WaczError } from "../src/wacz/facts.js";
 import { startStore, type Store } from "./helpers/store.js";
 
 const VERSION = { viewer: "v0.14.0", judge: 1 };
+const TOKEN = "test-only";
+const AUTH = { authorization: `Bearer ${TOKEN}` };
 const WACZ = new Uint8Array(2000).fill(9);
 const SAME: CheckResult = {
   report: {
@@ -49,6 +51,7 @@ const start = async (maxBytes = 1_000_000): Promise<string> => {
     host: "127.0.0.1",
     port: 0,
     version: VERSION,
+    token: TOKEN,
     describe: () => Promise.resolve({ name: "capture-fidelity", fidelity: VERSION }),
     fetch: { allowedOrigin: store.origin, maxBytes, timeoutMs: 2_000 },
     check: (wacz, signal) => check(wacz, signal),
@@ -60,7 +63,7 @@ const start = async (maxBytes = 1_000_000): Promise<string> => {
 const post = (origin: string, body: unknown): Promise<Response> =>
   fetch(`${origin}/checks`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...AUTH },
     body: typeof body === "string" ? body : JSON.stringify(body),
   });
 
@@ -112,6 +115,42 @@ describe("制御用の待ち受け", () => {
     expect((await fetch(`${origin}/other`)).status).toBe(404);
     expect((await fetch(`${origin}/checks`)).status).toBe(405);
     expect((await fetch(`${origin}/healthz`, { method: "POST" })).status).toBe(405);
+  });
+
+  it("token の無い頼み・違う頼みは 401 で、本文を待たずに断り、確かめに入らない", async () => {
+    const origin = await start();
+    let checked = 0;
+    check = () => {
+      checked += 1;
+      return Promise.resolve(SAME);
+    };
+    const body = JSON.stringify(ask(store.urlFor("a.wacz")));
+    const withHeader = (headers: Record<string, string>): Promise<Response> =>
+      fetch(`${origin}/checks`, { method: "POST", headers, body });
+
+    for (const authorization of ["", "Bearer", "Bearer other", `Basic ${TOKEN}`, TOKEN]) {
+      const response = await withHeader(authorization === "" ? {} : { authorization });
+      expect(response.status, authorization).toBe(401);
+      expect(await response.json()).toEqual({ error: "unauthorized" });
+    }
+    // 本文を送りきらない頼みにも、すぐ答える
+    const status = await new Promise<number | undefined>((resolve, reject) => {
+      const request = httpRequest(
+        `${origin}/checks`,
+        { method: "POST", headers: { "content-length": 1000 } },
+        (response) => {
+          resolve(response.statusCode);
+          request.destroy();
+        },
+      );
+      request.on("error", reject);
+      request.write("{");
+    });
+    expect(status).toBe(401);
+    expect(checked).toBe(0);
+
+    expect((await withHeader({ authorization: `bearer ${TOKEN}` })).status).toBe(200);
+    expect(logs.join("\n")).not.toContain(TOKEN);
   });
 
   it("頼まれた URL から WACZ を取り、確かめて、判定を答える", async () => {
@@ -273,7 +312,11 @@ describe("制御用の待ち受け", () => {
     const body = JSON.stringify(ask(store.urlFor("a.wacz"), "cut"));
     const request = httpRequest(`${origin}/checks`, {
       method: "POST",
-      headers: { "content-type": "application/json", "content-length": Buffer.byteLength(body) },
+      headers: {
+        "content-type": "application/json",
+        "content-length": Buffer.byteLength(body),
+        ...AUTH,
+      },
     });
     request.on("error", () => undefined);
     request.end(body);

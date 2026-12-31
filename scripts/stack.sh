@@ -13,11 +13,17 @@
 #                            with: it serves CDP on port 9222 and passes
 #                            CHROMIUM_EXTRA_ARGS to Chromium. A tag or a digest.
 #   FIDELITY_WACZ_ORIGIN     (required for `up`) the one origin WACZ files may be
-#                            fetched from, as http://host:port without a path. The
-#                            service container is on the host-only network alone, so
-#                            the store must be on the host, named by the network's
-#                            gateway address (192.168.214.1 by default), and must
-#                            listen there.
+#                            fetched from, as http://host:port without a path. With
+#                            FIDELITY_STORE_NETWORK, the store's name or address on
+#                            that network. Without it, the service container is on the
+#                            host-only network alone, so the store must be on the host,
+#                            named by the network's gateway address (192.168.214.1 by
+#                            default), and must listen there.
+#   FIDELITY_TOKEN           (required for `up`) the token callers must send with
+#                            POST /checks. Not printed.
+#   FIDELITY_STORE_NETWORK   an existing container network the store is on. The service
+#                            joins it as well as the host-only network; Chromium does
+#                            not. Default: none
 #   FIDELITY_IMAGE           the service image. Default: fidelity-service:dev
 #   FIDELITY_STACK_SUBNET    the /24 of the host-only network. Default: 192.168.214.0/24
 #   FIDELITY_CONTROL_PORT    the control listener, on the host's loopback. Default: 18500
@@ -37,6 +43,11 @@
 # connect to anything the host listens for on every interface. Pages cannot (the
 # flags send everything but the replay listener to a dead proxy), and the service
 # checks that before each replay.
+#
+# With FIDELITY_STORE_NETWORK the service has a second interface, and whatever is on
+# that network can reach the control listener. That is what the token is for. The
+# replay listener binds the host-only address alone, so it is not on that network.
+# The service does not forward packets: Chromium gets no way out through it.
 set -Eeuo pipefail
 
 cli="${FIDELITY_CONTAINER_CLI:-container}"
@@ -153,6 +164,7 @@ failed() {
 up() {
   need FIDELITY_CHROMIUM_IMAGE up
   need FIDELITY_WACZ_ORIGIN up
+  need FIDELITY_TOKEN up
   # The service refuses an origin with a path and stops at once; say so here instead.
   if ! printf '%s' "$FIDELITY_WACZ_ORIGIN" | grep -qE '^https?://[^/]+$'; then
     echo "stack.sh: FIDELITY_WACZ_ORIGIN must be http://host:port, without a path" >&2
@@ -175,8 +187,17 @@ up() {
   step="creating the network"
   "$cli" network create --internal --subnet "$subnet" "$network" >/dev/null
   step="starting the service"
-  "$cli" run -d --rm --name "$service" --network "$network" -c 2 -m 2G \
+  # The store's network comes first: the first one gives the container its resolver
+  # and its way to the store. The token goes by name, so it is not on a command line.
+  networks=(--network "$network")
+  if [ -n "${FIDELITY_STORE_NETWORK:-}" ]; then
+    networks=(--network "$FIDELITY_STORE_NETWORK" "${networks[@]}")
+  fi
+  export FIDELITY_TOKEN
+  "$cli" run -d --rm --name "$service" "${networks[@]}" -c 2 -m 2G \
     -p "127.0.0.1:${control_port}:18500" \
+    -e FIDELITY_TOKEN \
+    -e "FIDELITY_REPLAY_LISTEN=${service_address}" \
     -e "FIDELITY_CDP_URL=http://${chromium_address}:9222" \
     -e "FIDELITY_REPLAY=${service_address}:${replay_port}" \
     -e "FIDELITY_WACZ_ORIGIN=${FIDELITY_WACZ_ORIGIN}" \

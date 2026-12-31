@@ -14,6 +14,8 @@ import type { Variant } from "./stack.js";
 // サービス (命令 serve の中身) を、本物の Chromium に当てる。保管庫は、代役の待ち受け。
 // サービスは、試験と同じ process の中で起こす (image と、container で起こす一式は、scripts/stack.sh の側で見る)。
 
+const TOKEN = "e2e-only";
+const AUTH = { authorization: `Bearer ${TOKEN}` };
 const PAGES = "http://192.168.212.1:18520";
 
 let store: Store;
@@ -42,6 +44,7 @@ const serve = async (chromium: Variant): Promise<{ service: Service; origin: str
     replayListen: stack().address.host,
     self: stack().address.host,
     control: stack().control,
+    token: TOKEN,
     waczOrigin: store.origin,
     maxWaczBytes: 64 * 1024 * 1024,
     fetchTimeoutMs: 10_000,
@@ -56,6 +59,7 @@ const serve = async (chromium: Variant): Promise<{ service: Service; origin: str
 const ask = (origin: string, name: string, ttlMs?: number): Promise<Response> =>
   fetch(`${origin}/checks`, {
     method: "POST",
+    headers: AUTH,
     body: JSON.stringify({ waczUrl: store.urlFor(name, ttlMs), attemptId: `e2e-${name}`, version }),
   });
 
@@ -153,7 +157,7 @@ describe("サービス (外へ出られない形の Chromium)", () => {
     });
     const request = httpRequest(`${origin}/checks`, {
       method: "POST",
-      headers: { "content-length": Buffer.byteLength(body) },
+      headers: { "content-length": Buffer.byteLength(body), ...AUTH },
     });
     request.on("error", () => undefined);
     request.end(body);
