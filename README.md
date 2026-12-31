@@ -105,7 +105,7 @@ URL); the service never logs it and never returns it.
 | `GET /__version` | Its own version, the fidelity version (viewer tag and judge version), the thresholds, and the Chromium it can reach (or `null`). |
 | `POST /checks`   | Checks one WACZ. One at a time.                                                                                                  |
 
-`POST /checks` needs the header `authorization: Bearer <FIDELITY_TOKEN>`. It takes `{"waczUrl": "…", "attemptId": "…", "version": {"viewer": "v0.14.0", "judge": 3}}`.
+`POST /checks` needs the header `authorization: Bearer <FIDELITY_TOKEN>`. It takes `{"waczUrl": "…", "attemptId": "…", "version": {"viewer": "v0.15.0", "judge": 3}}`.
 `version` is what the caller read from `/__version`; if it no longer matches, the request is
 refused, so a result is never recorded under the wrong version.
 

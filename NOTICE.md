@@ -9,10 +9,10 @@ this repository**. `pnpm run viewer:fetch` downloads it from capture-player's re
 
 | Work           | Version | Source                                                        | License           |
 | -------------- | ------- | ------------------------------------------------------------- | ----------------- |
-| capture-player | v0.14.0 | <https://github.com/uraitakahito/capture-player/tree/v0.14.0> | AGPL-3.0-or-later |
+| capture-player | v0.15.0 | <https://github.com/uraitakahito/capture-player/tree/v0.15.0> | AGPL-3.0-or-later |
 
 capture-player is a modified version of ReplayWeb.page, wabac.js and wombat by Webrecorder; its
-own [NOTICE.md](https://github.com/uraitakahito/capture-player/blob/v0.14.0/NOTICE.md) lists what
+own [NOTICE.md](https://github.com/uraitakahito/capture-player/blob/v0.15.0/NOTICE.md) lists what
 was modified. The downloaded viewer carries its licence text (`viewer/LICENSE`) and a pointer to
 its source (`viewer/SOURCE.txt`). Anything that ships the viewer together with capture-fidelity
 (a container image, for example) must ship those two files with it, and keep this notice.
