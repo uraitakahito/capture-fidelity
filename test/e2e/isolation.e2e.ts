@@ -10,6 +10,7 @@ import { connectReplayer, viewerUrl } from "../../src/replay/replayer.js";
 import { timestampOf } from "../../src/wacz/cdxj.js";
 import { openWacz } from "../../src/wacz/wacz.js";
 import { connect, fixture, netLogOf, stack, startHost, STRICT } from "./helpers.js";
+import { ANSWERS } from "./resolver.js";
 import type { Variant } from "./stack.js";
 
 let host: ReplayHost;
@@ -63,10 +64,13 @@ describe("network", () => {
     console.log(`外へ: 番地 → ${String(byAddress)}・名前 → ${String(byName)}`);
     expect(byAddress).toBeTypeOf("string");
     expect(byName).toBeTypeOf("string");
-    // 名前は引けている (対照の resolver が答える)。止めたのは network で、resolver の無さではない
-    expect(byName).not.toContain("ERR_NAME_NOT_RESOLVED");
     // 対照: host の待ち受けには届く (知らない path なので 404)
     expect(hostListener).toBe(404);
+    // 名前は引けていて、答えの番地へ繋ごうとした。止めたのは network で、resolver の無さではない
+    const answer = `${ANSWERS["example.com"]!.join(".")}:443`;
+    await expect
+      .poll(async () => (await netLogOf("open")).tcpTried, { timeout: 15_000, interval: 500 })
+      .toContain(answer);
   });
 });
 

@@ -3,7 +3,7 @@ import { readNetLog } from "./e2e/net-log.js";
 
 // e2e の試験が、Chromium の net-log から「名前を引いた」「UDP を送った」を読む助け。
 // 読み違えると、e2e の「引かない・送らない」は、見えていないだけかもしれない。形を、Chromium 無しで見ておく。
-const HEAD = `{"constants": {"logEventTypes": {"HOST_RESOLVER_MANAGER_REQUEST": 3, "HOST_RESOLVER_MANAGER_JOB": 4, "DNS_TRANSACTION_QUERY": 5, "UDP_CONNECT": 7, "UDP_BYTES_SENT": 8, "URL_REQUEST_START_JOB": 9}},
+const HEAD = `{"constants": {"logEventTypes": {"HOST_RESOLVER_MANAGER_REQUEST": 3, "HOST_RESOLVER_MANAGER_JOB": 4, "DNS_TRANSACTION_QUERY": 5, "UDP_CONNECT": 7, "UDP_BYTES_SENT": 8, "URL_REQUEST_START_JOB": 9, "TCP_CONNECT_ATTEMPT": 10}},
 "events": [
 `;
 
@@ -63,12 +63,23 @@ describe("readNetLog", () => {
     expect(found.udpSent).toEqual([]);
   });
 
+  it("TCP で繋ごうとした宛先を読む (終わりの出来事には宛先が無い)", () => {
+    const found = readNetLog(
+      log(
+        { type: 10, params: { address: "192.0.2.1:443" }, source: { id: 1 } },
+        { type: 10, params: { net_error: -109 }, source: { id: 1 } },
+      ),
+    );
+
+    expect(found.tcpTried).toEqual(["192.0.2.1:443"]);
+  });
+
   it("ほかの出来事と、書きかけの終わりの行は読み飛ばす", () => {
     const found = readNetLog(
       `${log({ type: 9, params: { url: "http://a.example.test/" }, source: { id: 1 } })}\n{"type": 4, "params": {"host": "cut.exam`,
     );
 
-    expect(found).toEqual({ asked: [], resolved: [], udpSent: [] });
+    expect(found).toEqual({ asked: [], resolved: [], udpSent: [], tcpTried: [] });
   });
 
   it("出来事の名が定数に無い log は断る (名が替わった時に、黙って 0 と読まない)", () => {

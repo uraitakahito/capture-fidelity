@@ -25,6 +25,7 @@
  * host だけに届く network を作れる事が要る (`container network create --internal`)。
  */
 import { execFile } from "node:child_process";
+import { Resolver } from "node:dns/promises";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -32,6 +33,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { TestProject } from "vitest/node";
 import { isolationArgs, MANAGED_POLICY, replayOrigin } from "../../src/replay/chromium.js";
+import { ANSWERS } from "./resolver.js";
 
 const run = promisify(execFile);
 
@@ -83,15 +85,27 @@ const waitForCdp = async (url: string): Promise<void> => {
   }
 };
 
-/** 起こした container の、この network での住所。 */
-const addressOf = async (cli: string, name: string): Promise<string> => {
+/**
+ * resolver の container の住所。host から 1 度問うて、答えるのを見てから返す (答えない resolver は、試験の中では
+ * Chromium の側の誤りに見える)。
+ */
+const resolverAddressOf = async (cli: string, name: string, image: string): Promise<string> => {
+  const [known, expected] = Object.entries(ANSWERS)[0]!;
   const deadline = Date.now() + 15_000;
   for (;;) {
-    const { stdout } = await run(cli, ["inspect", name]);
+    // すぐ終わった container は、--rm で消えていて inspect が落ちる
+    const { stdout } = await run(cli, ["inspect", name]).catch(() => ({ stdout: "" }));
     // .0 (network) と .1 (host) のほか
-    const found = /\b192\.168\.212\.(?![01]\b)\d+\b/.exec(stdout)?.[0];
-    if (found !== undefined) return found;
-    if (Date.now() >= deadline) throw new Error(`container の住所が分からない: ${name}`);
+    const address = /\b192\.168\.212\.(?![01]\b)\d+\b/.exec(stdout)?.[0];
+    if (address !== undefined) {
+      const resolver = new Resolver({ timeout: 1_000, tries: 1 });
+      resolver.setServers([address]);
+      const answer = await resolver.resolve4(known).catch(() => []);
+      if (answer[0] === expected.join(".")) return address;
+    }
+    if (Date.now() >= deadline) {
+      throw new Error(`対照の resolver が答えない (image: ${image}。node 26 が要る)`);
+    }
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
 };
@@ -154,7 +168,7 @@ export default async function setup(project: TestProject): Promise<() => Promise
       ...[nodeImage, "node", "/e2e/resolver.ts"],
     ]);
     started.push(resolver);
-    const resolverAddress = await addressOf(cli, resolver);
+    const resolverAddress = await resolverAddressOf(cli, resolver, nodeImage);
     const cdp: Partial<Stack["cdp"]> = {};
     const containers: Partial<Stack["containers"]> = {};
     for (const [index, variant] of variants.entries()) {
