@@ -35,7 +35,7 @@
     "",
     "## site:build・site:check",
     "説明書の site (docs-site/。root とは別の npm の project) を建てる。先に `npm ci --prefix docs-site`。",
-    "site:check は、建てた後に、英語と日本語のページが対になっているかを見る (scripts/check-doc-refs.mjs)。check には入らない。",
+    "site:check は、建てた後に、英語と日本語のページが対になっているか、本文の link が site の中 (日本語のページは日本語のページ) を指すかを見る (scripts/check-doc-refs.mjs)。check には入らない。",
     "",
     "## pnpm の版",
     "packageManager が唯一の出どころ。CI (pnpm/action-setup) もここから読む。"
@@ -63,7 +63,7 @@
     "viewer:fetch": "pnpm run build && node --enable-source-maps dist/main.js viewer fetch",
     "viewer:update": "pnpm run build && node --enable-source-maps dist/main.js viewer update",
     "site:build": "npm --prefix docs-site run build",
-    "site:check": "pnpm run site:build && node scripts/check-doc-refs.mjs"
+    "site:check": "pnpm run site:build && node scripts/check-doc-refs.mjs --built"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

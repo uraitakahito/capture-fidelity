@@ -43,10 +43,10 @@ pnpm run viewer:fetch   # 固定した capture-player のビューアを viewer/
 ```sh
 npm ci --prefix docs-site  # checkout ごとに 1 度
 pnpm run site:build        # site を docs-site/dist に建てる
-pnpm run site:check        # 建ててから、どのページも 2 つの言語に在る事を見る
+pnpm run site:check        # 建ててから、2 つの言語のページと link を見る
 ```
 
-ページは、`docs-site/src/content/docs/`（英語）と `docs-site/src/content/docs/ja/`（日本語）に、同じ file 名で置きます。日本語のページが無いと、何も言わずに英語のページが出ます。そのため、片方にしか無いページが在ると、`site:check` が落ちます。
+ページは、`docs-site/src/content/docs/`（英語）と `docs-site/src/content/docs/ja/`（日本語）に、同じ file 名で置きます。日本語のページが無いと、何も言わずに英語のページが出ます。そのため、片方にしか無いページが在ると、`site:check` が落ちます。日本語のページの本文の link が英語のページを指していても、落ちます。
 
 ## release
 
