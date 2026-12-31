@@ -10,7 +10,7 @@ import { viewerUrl } from "../../src/replay/replayer.js";
 import { timestampOf } from "../../src/wacz/cdxj.js";
 import { openWacz } from "../../src/wacz/wacz.js";
 import { connect, fixture, netLogOf, stack, startHost, STRICT } from "./helpers.js";
-import type { Stack } from "./stack.js";
+import type { Variant } from "./stack.js";
 
 let host: ReplayHost;
 
@@ -23,10 +23,7 @@ afterAll(async () => {
 });
 
 /** その Chromium のページで URL を開く。開けたら HTTP の状態、開けなければ止まった訳。 */
-const openIn = async (
-  chromium: keyof Stack["cdp"],
-  urls: readonly string[],
-): Promise<(number | string)[]> => {
+const openIn = async (chromium: Variant, urls: readonly string[]): Promise<(number | string)[]> => {
   const browser = await puppeteer.connect({
     browserURL: stack().cdp[chromium],
     defaultViewport: null,
@@ -73,7 +70,7 @@ describe("network", () => {
 });
 
 describe("assertIsolated", () => {
-  const refusal = async (chromium: keyof Stack["cdp"]): Promise<unknown> => {
+  const refusal = async (chromium: Variant): Promise<unknown> => {
     const replayer = await connect(host, chromium);
     try {
       return await replayer.assertIsolated().then(

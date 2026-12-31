@@ -19,3 +19,15 @@ its source (`viewer/SOURCE.txt`). Anything that ships the viewer together with c
 
 capture-fidelity does not link the viewer into its own code. It serves the viewer's files to a
 browser and drives that browser from outside.
+
+## The container image
+
+The image built from the `Dockerfile` ships the viewer together with capture-fidelity, so it
+carries `viewer/LICENSE`, `viewer/SOURCE.txt` and this notice (the build fails without them).
+
+It also contains the production dependencies, under `node_modules/` with their own licence files.
+One of them matters beyond its own terms: [sharp](https://sharp.pixelplumbing.com/) (Apache-2.0)
+loads a prebuilt libvips, distributed as `@img/sharp-libvips-<platform>` under
+LGPL-3.0-or-later. That package's `README.md`, which the image keeps, lists the libraries built
+into it and their licences. capture-fidelity loads libvips as a shared library and does not
+modify it.

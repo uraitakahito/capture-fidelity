@@ -4,7 +4,7 @@ Checks how faithfully an archived page replays, by comparing the replay with the
 
 > [!NOTE]
 > Work in progress. A fidelity check can be run by hand on WACZ files, or asked of the service
-> over HTTP (both below). There is no container image yet.
+> over HTTP (both below). The service is not wired into capture-ledger yet.
 
 ## What a fidelity check does
 
@@ -40,7 +40,10 @@ to replay unless that Chromium is isolated. Four things make it so:
 - the managed policy printed by `node dist/main.js chromium policy`, saved as a JSON file in
   Chromium's managed policy directory (`/etc/chromium/policies/managed/` for Debian's Chromium).
   The flags alone do not stop WebRTC from sending UDP,
-- a network from which Chromium reaches only the host that runs capture-fidelity,
+- a network from which Chromium reaches nothing beyond the machine it runs on (a host-only
+  network, or one shared only with the service). Such a network does not hide the host itself:
+  a container on it can still connect to whatever the host listens for on every interface. The
+  flags are what keep pages away from those,
 - no DNS resolver for Chromium (with Apple Container, `container run --no-dns`). A host-only
   network may still hand out a resolver that forwards names to the outside.
 
@@ -113,6 +116,7 @@ Anything else is an error, `{"error": "<word>"}`, and never contains a URL:
 | 422    | `wacz-unreadable`, `wacz-too-large`, `wacz-redirected`, `wacz-not-found` | No.                                     |
 | 429    | `busy`                                                                   | Yes, a little later.                    |
 | 502    | `wacz-forbidden`, `wacz-unreachable`, `wacz-timeout`                     | Yes; `wacz-forbidden` with a fresh URL. |
+| 500    | `internal`                                                               | Unknown; it is a bug in the service.    |
 | 503    | `chromium-unavailable`, `not-isolated`, `replay-unreachable`             | Yes, once it is fixed.                  |
 
 If the caller closes the connection, the check is abandoned.
@@ -121,6 +125,27 @@ Neither the control listener nor Chromium's CDP endpoint may be reachable from t
 replayed. Before each check the service confirms, from inside Chromium, that they are not. It
 also closes any browser context a previous connection left behind: the Chromium is assumed to
 belong to this service alone.
+
+### The image and a local stack
+
+The `Dockerfile` builds the service together with the pinned viewer (and the viewer's licence
+text and source pointer; see [NOTICE.md](NOTICE.md)). It does not contain Chromium.
+
+`scripts/stack.sh` runs the service and an isolated Chromium side by side on a host-only network,
+with Apple Container:
+
+```sh
+pnpm run build                # stack.sh prints Chromium's flags and policy with it
+scripts/stack.sh build        # builds the image fidelity-service:dev
+FIDELITY_CHROMIUM_IMAGE=<the Chromium image BrowserHive captures with> \
+FIDELITY_WACZ_ORIGIN=http://store.example:8333 \
+  scripts/stack.sh up         # the control listener is then at http://127.0.0.1:18500
+scripts/stack.sh down
+```
+
+Use the very Chromium image the captures were made with: a check is Undetermined when the
+Chromium versions differ. Nothing but the control listener is published to the host, and that
+only on its loopback. The script's header explains how the two containers find each other.
 
 ## Thresholds
 
@@ -166,10 +191,11 @@ The viewer is pinned in `viewer.lock.json` by tag, commit and SHA-256. To move t
 
 `pnpm run test:e2e` replays the archives in [test/fixtures](test/fixtures/README.md) in real
 Chromiums. It checks the results, that an isolated Chromium lets nothing out (and that a Chromium
-started without the flags, without the loopback rule or without the policy is refused), and that
-one replay leaves nothing behind for the next.
+started without the flags, without the loopback rule or without the policy is refused), that one
+replay leaves nothing behind for the next, and that the service answers over HTTP — including
+that it refuses a Chromium whose pages can reach the control listener.
 
-It starts four throwaway Chromium containers on a host-only network and removes them afterwards.
+It starts five throwaway Chromium containers on a host-only network and removes them afterwards.
 It needs:
 
 - `pnpm run viewer:fetch` first,

@@ -1,0 +1,10 @@
+# Everything the image needs is copied by name in the Dockerfile.
+node_modules
+dist
+viewer
+coverage
+test
+.git
+.github
+private-note
+fidelity-out
