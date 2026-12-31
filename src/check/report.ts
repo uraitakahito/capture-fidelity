@@ -12,7 +12,7 @@ const UNDETERMINED: Record<UndeterminedReason, string> = {
   "page-date-unreadable": "撮った時刻を読めない",
   "replay-failed": "再生できなかった",
   "size-mismatch": "絵の大きさが違う",
-  "too-little-compared": "動く所が広く、比べられる所が少ない",
+  "too-little-compared": "動く所が広い",
 };
 
 const DIFFERENT: Record<DiffersReason, string> = {

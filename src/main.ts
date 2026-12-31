@@ -17,7 +17,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
 import { type CheckResult, checkWacz } from "./check/check.js";
-import { checkThresholds, type Thresholds } from "./check/judge.js";
+import { checkThresholds, DEFAULT_THRESHOLDS, type Thresholds } from "./check/judge.js";
 import {
   numbersLine,
   renderHtml,
@@ -46,16 +46,6 @@ const USAGE = `usage:
 
 /** 打ち方が違う。 */
 class UsageError extends Error {}
-
-/**
- * 判定の線の、仮の値。1 段でも違う画素が在れば「違いあり」・比べられた所が半分より少なければ
- * 「判じられない」。実物に当てて決めるまでの値で、命令の旗で替えられる。
- */
-const PROVISIONAL_THRESHOLDS: Thresholds = {
-  tolerance: 0,
-  maxDifferentRatio: 0,
-  minComparedRatio: 0.5,
-};
 
 /** `host:port` を読む。 */
 const parseAddress = (text: string | undefined): ReplayAddress => {
@@ -89,15 +79,15 @@ const check = async (args: readonly string[]): Promise<number> => {
   }
   const address = parseAddress(values.replay);
   const thresholds: Thresholds = {
-    tolerance: numberOption(values.tolerance, PROVISIONAL_THRESHOLDS.tolerance, "--tolerance"),
+    tolerance: numberOption(values.tolerance, DEFAULT_THRESHOLDS.tolerance, "--tolerance"),
     maxDifferentRatio: numberOption(
       values["max-different"],
-      PROVISIONAL_THRESHOLDS.maxDifferentRatio,
+      DEFAULT_THRESHOLDS.maxDifferentRatio,
       "--max-different",
     ),
     minComparedRatio: numberOption(
       values["min-compared"],
-      PROVISIONAL_THRESHOLDS.minComparedRatio,
+      DEFAULT_THRESHOLDS.minComparedRatio,
       "--min-compared",
     ),
   };
