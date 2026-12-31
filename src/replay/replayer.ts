@@ -166,6 +166,17 @@ const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 export const replayedUrl = (url: string): string | undefined =>
   /\/w\/[^/]+\/(?::[0-9a-f]+\/)?\d{14}[a-z]{0,2}_\/(.*)$/.exec(url)?.[1];
 
+/**
+ * その要求を、「通信が静まったか」の数えに入れるか。
+ *
+ * 数えるのは、再生するページの要求 (記録から答える要求と、外へ出ようとする要求)。**ビューア自身の要求は
+ * 数えない**: ビューアは、再生用の待ち受けの origin へ、集まりの情報を聞く要求 (`…/w/api/c/…`) を出し、
+ * それが終わらないまま残る事が在る (Chromium 156・capture-player v0.14.0 で見た。残ると、動かないページでも
+ * 通信が静まらず、待ちが、いつも最長で終わる)。撮った時 (BrowserHive) には、ビューアは居ない。
+ */
+export const countsForSettle = (url: string, origin: string): boolean =>
+  !url.startsWith(`${origin}/`) || replayedUrl(url) !== undefined;
+
 /** ビューアを開く URL。 */
 export const viewerUrl = (
   origin: string,
@@ -474,9 +485,10 @@ export const replayerFor = async (
         }
       };
       page.on("request", (requested) => {
+        noteOutside(requested.url());
+        if (!countsForSettle(requested.url(), origin)) return;
         inflight.add(requested);
         lastNetwork = performance.now();
-        noteOutside(requested.url());
       });
       const ended = (requested: unknown): void => {
         if (inflight.delete(requested)) lastNetwork = performance.now();

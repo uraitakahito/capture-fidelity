@@ -54,6 +54,18 @@ describe("動かないページ", () => {
     expect(result.report.replay?.notFound).toBe(false);
   });
 
+  it("撮った時に「静まった」で終えたページは、再生でも静まって終わる (最長まで待たない)", async () => {
+    // 1 度目は、ビューアの帯の高さを測って開き直す。2 度目からの再生でも、静まる事を見る
+    const first = await checkWacz(await fixture("static"), replayer, STRICT);
+    const second = await checkWacz(await fixture("static"), replayer, STRICT);
+
+    for (const result of [first, second]) {
+      expect(result.report.replay?.capturedEndedBy).toBe("quiet");
+      expect(result.report.replay?.settle.endedBy).toBe("quiet");
+      expect(result.report.verdict).toEqual({ verdict: "same" });
+    }
+  });
+
   it("CSS の記録を抜いた WACZ は「違いあり」", async () => {
     const css = `${PAGES}/static/style.css`;
     const wacz = dropRecords(await fixture("static"), [css]);

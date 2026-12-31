@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { replayedUrl, toPictureRect, viewerUrl } from "../src/replay/replayer.js";
+import { countsForSettle, replayedUrl, toPictureRect, viewerUrl } from "../src/replay/replayer.js";
 
 describe("replayedUrl", () => {
   const BASE = "http://192.0.2.10:18513/0123456789abcdef0123456789abcdef";
@@ -85,5 +85,33 @@ describe("toPictureRect", () => {
     expect(
       toPictureRect({ left: -200, top: 0, right: -100, bottom: 100 }, VIEWPORT, 1),
     ).toBeUndefined();
+  });
+});
+
+describe("countsForSettle", () => {
+  const ORIGIN = "http://192.0.2.1:18513";
+
+  it("再生するページの要求 (記録から答える要求) は数える", () => {
+    expect(
+      countsForSettle(`${ORIGIN}/token/w/id-1/20261230201202mp_/https://example.test/`, ORIGIN),
+    ).toBe(true);
+    expect(
+      countsForSettle(
+        `${ORIGIN}/token/w/id-1/20261230201202im_/https://example.test/a.png`,
+        ORIGIN,
+      ),
+    ).toBe(true);
+  });
+
+  it("ビューア自身の要求 (集まりの情報を聞く API・ビューアの file・WACZ) は数えない", () => {
+    expect(countsForSettle(`${ORIGIN}/token/w/api/c/id-1?all=1`, ORIGIN)).toBe(false);
+    expect(countsForSettle(`${ORIGIN}/token/ui.js`, ORIGIN)).toBe(false);
+    expect(countsForSettle(`${ORIGIN}/token/wacz/archive.wacz`, ORIGIN)).toBe(false);
+  });
+
+  it("外へ出ようとする要求は数える (止められて、すぐ終わる)", () => {
+    expect(countsForSettle("https://other.example/a", ORIGIN)).toBe(true);
+    // 再生用の待ち受けと、頭の字だけが同じ別の origin
+    expect(countsForSettle("http://192.0.2.1:18513.evil.test/a", ORIGIN)).toBe(true);
   });
 });
