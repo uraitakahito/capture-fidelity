@@ -1,0 +1,8 @@
+/* 表のセルの中の code (旗・環境変数・誤りの語) を折り返さない。
+   Starlight の表は既定で `display: block; overflow: auto` なので、1 行に
+   収まらない時は、表そのものが横に動く。長い旗の名がセルの中で 2 行に
+   割れて読みにくくなるのを防ぐ。説明の列の文は、今までどおり折り返す
+   (当たるのは <code> だけ)。 */
+.sl-markdown-content table code {
+  white-space: nowrap;
+}
