@@ -70,6 +70,17 @@ jobs:
             exit 1
           fi
 
+      # Release refuses a tag that is not annotated; the docs of such a tag must not
+      # appear either. (checkout may leave a lightweight tag behind: fetch the tag.)
+      - name: The tag is annotated
+        run: |
+          git fetch --force --no-tags origin "refs/tags/${GITHUB_REF_NAME}:refs/tags/${GITHUB_REF_NAME}"
+          kind="$(git cat-file -t "refs/tags/${GITHUB_REF_NAME}")"
+          if [ "${kind}" != "tag" ]; then
+            echo "::error::${GITHUB_REF_NAME} is not an annotated tag (it is a ${kind})"
+            exit 1
+          fi
+
       - name: Install documentation dependencies
         run: npm ci --prefix docs-site
 

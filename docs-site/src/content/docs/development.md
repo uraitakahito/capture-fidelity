@@ -51,12 +51,13 @@ The documentation is an npm project of its own in `docs-site/`.
 ```sh
 npm ci --prefix docs-site  # once per checkout
 pnpm run site:build        # build the site into docs-site/dist
-pnpm run site:check        # build, then check that every page exists in both languages
+pnpm run site:check        # build, then check both languages exist and links stay in them
 ```
 
 Pages live in `docs-site/src/content/docs/` (English) and `docs-site/src/content/docs/ja/`
 (Japanese), under the same file name. A Japanese page that is missing falls back to English
-without a word, so `site:check` fails when a page exists in only one of the two.
+without a word, so `site:check` fails when a page exists in only one of the two. It also fails when a link in the
+text of a Japanese page leads to an English page.
 
 ## Releasing
 
