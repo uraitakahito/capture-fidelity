@@ -6,10 +6,14 @@
 import type { Comparison } from "../compare/pixels.js";
 
 /**
- * 判定の決まりの版。線の意味・訳の分け方・**線の既定の値** (`DEFAULT_THRESHOLDS`) のどれかを変えたら
- * 上げる (この版と、ビューアの版の組が、結果を確かめ直すかを決める)。初めの release (0.1.0) の線が 1。
+ * 判定の決まりの版。線の意味・訳の分け方・**線の既定の値** (`DEFAULT_THRESHOLDS`)・**再生の絵の撮り方**
+ * (待ち方・動く所の拾い方) のどれかを変えたら上げる。同じ WACZ でも、結果が変わりうるため (この版と、
+ * ビューアの版の組が、結果を確かめ直すかを決める)。release の間に何度変えても、上げるのは 1 度でよい。
+ *
+ *   1  0.1.0
+ *   2  待ちの数えから、ビューア自身の要求を外した (0.2.0 から)
  */
-export const JUDGE_VERSION = 1;
+export const JUDGE_VERSION = 2;
 
 /** 判定の線。 */
 export interface Thresholds {

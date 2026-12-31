@@ -158,6 +158,10 @@ up() {
     echo "stack.sh: FIDELITY_WACZ_ORIGIN must be http://host:port, without a path" >&2
     exit 2
   fi
+  if [ ! -f "${here}/dist/main.js" ]; then
+    echo "stack.sh: dist/main.js is missing; run \`pnpm run build\` first" >&2
+    exit 2
+  fi
   down
   step="preparing"
   trap failed ERR
@@ -165,10 +169,6 @@ up() {
   # The flags and the policy are printed by this checkout's build (the image is built
   # from the same checkout). Not by a throwaway container of the image: that would
   # take an address in the network, or run on another network.
-  if [ ! -f "${here}/dist/main.js" ]; then
-    echo "stack.sh: dist/main.js is missing; run \`pnpm run build\` first" >&2
-    exit 2
-  fi
   node "${here}/dist/main.js" chromium policy >"${policy_dir}/capture-fidelity.json"
   args="$(node "${here}/dist/main.js" chromium args --replay "${service_address}:${replay_port}")"
 

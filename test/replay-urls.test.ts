@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { replayedUrl, toPictureRect, viewerUrl } from "../src/replay/replayer.js";
+import { countsForSettle, replayedUrl, toPictureRect, viewerUrl } from "../src/replay/replayer.js";
 
 describe("replayedUrl", () => {
   const BASE = "http://192.0.2.10:18513/0123456789abcdef0123456789abcdef";
@@ -85,5 +85,47 @@ describe("toPictureRect", () => {
     expect(
       toPictureRect({ left: -200, top: 0, right: -100, bottom: 100 }, VIEWPORT, 1),
     ).toBeUndefined();
+  });
+});
+
+describe("countsForSettle", () => {
+  const ORIGIN = "http://192.0.2.1:18513";
+  const TOKEN = `${ORIGIN}/0123456789abcdef0123456789abcdef/`;
+
+  it("ビューア自身の要求だと知っている形は、数えない", () => {
+    for (const path of [
+      "",
+      "?source=x&embed=replayonly",
+      "index.html",
+      "ui.js",
+      "sw.js?serveIndex=1",
+      "wacz/archive.wacz",
+      "w/api/c/id-1?all=1",
+    ]) {
+      expect(countsForSettle(`${TOKEN}${path}`, TOKEN), path).toBe(false);
+    }
+  });
+
+  it("再生するページの要求 (記録から答える要求。:hash の付く形も) は数える", () => {
+    for (const path of [
+      "w/id-1/20261230201202mp_/https://example.test/",
+      "w/id-1/20261230201202im_/https://example.test/a.png",
+      "w/id-1/:0123abcd/20261230201202js_/https://example.test/a.js",
+    ]) {
+      expect(countsForSettle(`${TOKEN}${path}`, TOKEN), path).toBe(true);
+    }
+  });
+
+  it("知らない形は数える (書き換えの漏れた、ページの要求かもしれない)", () => {
+    expect(countsForSettle(`${TOKEN}slow`, TOKEN)).toBe(true);
+    expect(countsForSettle(`${TOKEN}w/id-1/other`, TOKEN)).toBe(true);
+    expect(countsForSettle(`${ORIGIN}/slow`, TOKEN)).toBe(true);
+    // ビューアの file と同じ名でも、試行の頭の下でなければ、ビューアの物ではない
+    expect(countsForSettle(`${ORIGIN}/ui.js`, TOKEN)).toBe(true);
+  });
+
+  it("外へ出ようとする要求は数える (止められて、すぐ終わる)", () => {
+    expect(countsForSettle("https://other.example/a", TOKEN)).toBe(true);
+    expect(countsForSettle("http://192.0.2.1:18513.evil.test/ui.js", TOKEN)).toBe(true);
   });
 });
