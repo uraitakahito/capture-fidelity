@@ -1,4 +1,5 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -154,7 +155,75 @@ describe("startService", () => {
       cdpUrl: "http://127.0.0.1:9",
       listenHost: "127.0.0.1",
       probeHost: "127.0.0.1",
-      forbidden: [`http://127.0.0.1:${String(service?.controlPort)}/healthz`],
+      // ページから届いてはいけない所: 頼みを受ける待ち受けと、Chromium の CDP
+      forbidden: [
+        `http://127.0.0.1:${String(service?.controlPort)}/healthz`,
+        "http://127.0.0.1:9/json/version",
+      ],
+      disposeLeftovers: true,
     });
+  });
+
+  it("繋いでいる間に頼む側が切ったら、確かめも再生もせずに、繋ぎを閉じる", async () => {
+    let asserted = 0;
+    const fake = fakeReplayer(() => {
+      asserted += 1;
+      return Promise.resolve();
+    });
+    let connecting: (() => void) | undefined;
+    let release: ((replayer: Awaited<ReturnType<Connect>>) => void) | undefined;
+    const origin = await start(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+          connecting?.();
+        }),
+    );
+    const reached = new Promise<void>((resolve) => {
+      connecting = resolve;
+    });
+    const body = JSON.stringify({
+      waczUrl: store.urlFor("bad.wacz"),
+      attemptId: "cut",
+      version: VERSION,
+    });
+    const request = httpRequest(`${origin}/checks`, {
+      method: "POST",
+      headers: { "content-length": Buffer.byteLength(body) },
+    });
+    request.on("error", () => undefined);
+    request.end(body);
+
+    // 繋ぎに行った所で切り、その後で繋ぎが出来上がる
+    await reached;
+    request.destroy();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    release?.(fake.replayer);
+
+    await expect.poll(() => fake.state.closed).toBe(1);
+    expect(asserted).toBe(0);
+    expect(fake.state.replays).toBe(0);
+    // 塞がったままにならない
+    await expect.poll(async () => (await post(origin)).status).not.toBe(429);
+  });
+
+  it("このサービスの住所に待ち受けを置けなければ、起きる時に断る", async () => {
+    await expect(
+      startService({
+        cdpUrl: "http://127.0.0.1:9",
+        replay: { host: "127.0.0.1", port: 0 },
+        replayListen: "127.0.0.1",
+        // この機械の口でない住所 (例に使う番地)
+        self: "192.0.2.77",
+        control: { host: "127.0.0.1", port: 0 },
+        waczOrigin: store.origin,
+        maxWaczBytes: 1_000_000,
+        fetchTimeoutMs: 2_000,
+        viewerDir,
+        viewer: VIEWER,
+        build: { version: "0.1.0", tag: undefined, revision: undefined },
+        log: () => undefined,
+      }),
+    ).rejects.toThrow("待ち受けを置けない");
   });
 });

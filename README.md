@@ -71,15 +71,18 @@ node dist/main.js serve --cdp http://127.0.0.1:9222 --replay 192.0.2.1:18513 \
   --wacz-origin http://store.example:8333
 ```
 
-| Option               | Environment variable        | Default            | Meaning                                                                                          |
-| -------------------- | --------------------------- | ------------------ | ------------------------------------------------------------------------------------------------ |
-| `--cdp`              | `FIDELITY_CDP_URL`          | (required)         | Chromium's CDP endpoint.                                                                         |
-| `--replay`           | `FIDELITY_REPLAY`           | (required)         | `host:port` of the replay listener, as Chromium sees it.                                         |
-| `--replay-listen`    | `FIDELITY_REPLAY_LISTEN`    | host of `--replay` | The local address the replay listener binds to, when it differs (a published port, for example). |
-| `--control`          | `FIDELITY_CONTROL`          | `127.0.0.1:18500`  | `host:port` the control listener binds to.                                                       |
-| `--wacz-origin`      | `FIDELITY_WACZ_ORIGIN`      | (required)         | The one origin (`http://host:port`) WACZ files may be fetched from.                              |
-| `--max-wacz-bytes`   | `FIDELITY_MAX_WACZ_BYTES`   | 268435456          | Largest WACZ accepted.                                                                           |
-| `--fetch-timeout-ms` | `FIDELITY_FETCH_TIMEOUT_MS` | 30000              | Time allowed for fetching the WACZ.                                                              |
+| Option               | Environment variable        | Default            | Meaning                                                                                                                                                                                  |
+| -------------------- | --------------------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--cdp`              | `FIDELITY_CDP_URL`          | (required)         | Chromium's CDP endpoint.                                                                                                                                                                 |
+| `--replay`           | `FIDELITY_REPLAY`           | (required)         | `host:port` of the replay listener, as Chromium sees it.                                                                                                                                 |
+| `--replay-listen`    | `FIDELITY_REPLAY_LISTEN`    | host of `--replay` | The local address the replay listener binds to, when it differs (a published port, for example).                                                                                         |
+| `--self`             | `FIDELITY_SELF`             | chosen             | This service's own address as Chromium sees it, where the isolation check places its probes. Chosen from the local interfaces (the one in the same subnet as `--replay`) when not given. |
+| `--control`          | `FIDELITY_CONTROL`          | `127.0.0.1:18500`  | `host:port` the control listener binds to.                                                                                                                                               |
+| `--wacz-origin`      | `FIDELITY_WACZ_ORIGIN`      | (required)         | The one origin (`http://host:port`) WACZ files may be fetched from.                                                                                                                      |
+| `--max-wacz-bytes`   | `FIDELITY_MAX_WACZ_BYTES`   | 268435456          | Largest WACZ accepted.                                                                                                                                                                   |
+| `--fetch-timeout-ms` | `FIDELITY_FETCH_TIMEOUT_MS` | 30000              | Time allowed for fetching the WACZ.                                                                                                                                                      |
+
+An environment variable that is set but empty counts as not set.
 
 The service holds no keys. The caller passes a URL the service can fetch as it is (a presigned
 URL); the service never logs it and never returns it.
@@ -114,8 +117,10 @@ Anything else is an error, `{"error": "<word>"}`, and never contains a URL:
 
 If the caller closes the connection, the check is abandoned.
 
-The control listener must not be reachable from the pages being replayed. Before each check the
-service confirms, from inside Chromium, that it is not.
+Neither the control listener nor Chromium's CDP endpoint may be reachable from the pages being
+replayed. Before each check the service confirms, from inside Chromium, that they are not. It
+also closes any browser context a previous connection left behind: the Chromium is assumed to
+belong to this service alone.
 
 ## Thresholds
 

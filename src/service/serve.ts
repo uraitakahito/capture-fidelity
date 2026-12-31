@@ -5,6 +5,7 @@
  * 起こし直されて形が変わっていても、確かめずに再生する事が無い)。確かめには、このサービスの
  * 制御用の待ち受けに、ページから届かない事も含む。
  */
+import { createServer } from "node:net";
 import { type CheckResult, checkWacz } from "../check/check.js";
 import { DEFAULT_THRESHOLDS, JUDGE_VERSION } from "../check/judge.js";
 import type { ReplayAddress } from "../replay/chromium.js";
@@ -20,7 +21,10 @@ export interface ServeOptions {
   replay: ReplayAddress;
   /** 再生用の待ち受けを置く host (手元の口)。 */
   replayListen: string;
-  /** Chromium から見た、このサービスの住所 (確かめ用の待ち受けを置く口)。 */
+  /**
+   * Chromium から見た、このサービスの住所 (確かめ用の待ち受けを置く口)。この機械の口の住所である事が要る
+   * (起きる時に、置けるかを見る)。
+   */
   self: string;
   /** 制御用の待ち受けを置く住所。 */
   control: { host: string; port: number };
@@ -56,8 +60,31 @@ export const chromiumProduct = async (cdpUrl: string): Promise<string | undefine
   }
 };
 
+/** その住所に、待ち受けを置けるか (この機械の口の住所か)。 */
+const canListenOn = (host: string): Promise<boolean> =>
+  new Promise((resolve) => {
+    const probe = createServer();
+    probe.once("error", () => {
+      resolve(false);
+    });
+    probe.listen(0, host, () => {
+      probe.close(() => {
+        resolve(true);
+      });
+    });
+  });
+
+/** どの口でも待ち受ける、の書き方か。 */
+const isWildcard = (host: string): boolean => host === "0.0.0.0" || host === "::" || host === "";
+
 export const startService = async (options: ServeOptions): Promise<Service> => {
   const connect = options.connect ?? connectReplayer;
+  // 確かめ用の待ち受けを置けない住所では、どの頼みも確かめられない。起きる時に断る
+  if (!(await canListenOn(options.self))) {
+    throw new RangeError(
+      `このサービスの住所 (${options.self}) に、待ち受けを置けない。Chromium から見た、この機械の口の住所を --self で渡すこと`,
+    );
+  }
   const version: FidelityVersion = { viewer: options.viewer.tag, judge: JUDGE_VERSION };
   const host = await startReplayHost({
     viewerDir: options.viewerDir,
@@ -67,6 +94,8 @@ export const startService = async (options: ServeOptions): Promise<Service> => {
 
   /** 制御用の待ち受けの番号。待ち受けを起こした後に決まる。 */
   let controlPort = options.control.port;
+  /** ページから見た、制御用の待ち受けの host。どの口でも待ち受ける時は、このサービスの住所。 */
+  const controlHost = isWildcard(options.control.host) ? options.self : options.control.host;
 
   const check = async (wacz: Uint8Array, signal: AbortSignal): Promise<CheckResult> => {
     let replayer: Awaited<ReturnType<typeof connectReplayer>>;
@@ -77,18 +106,25 @@ export const startService = async (options: ServeOptions): Promise<Service> => {
         address: options.replay,
         listenHost: options.self,
         probeHost: options.self,
-        // 頼みを受ける待ち受けには、ページから届かない事
-        forbidden: [`http://${options.self}:${String(controlPort)}/healthz`],
+        // ページから届いてはいけない所: 頼みを受ける待ち受けと、Chromium の CDP (このサービスが繋ぐ住所)
+        forbidden: [
+          `http://${controlHost}:${String(controlPort)}/healthz`,
+          `${options.cdpUrl}/json/version`,
+        ],
+        // この Chromium は、このサービスだけが使う。前の繋ぎの閉じ損ねた試行が在れば、先に片付ける
+        disposeLeftovers: true,
       });
     } catch {
       throw new CheckUnavailable("chromium-unavailable");
     }
-    // 頼む側がやめたら、Chromium との繋ぎを切る (再生の途中でも止まる)
+    // 頼む側がやめたら、試行の context を閉じて、Chromium との繋ぎを切る (再生の途中でも止まる)
     const stop = (): void => {
       void replayer.close().catch(() => undefined);
     };
     signal.addEventListener("abort", stop, { once: true });
     try {
+      // 繋いでいる間に、もうやめていた時 (後から付けた受け手は、呼ばれない)
+      signal.throwIfAborted();
       try {
         await replayer.assertIsolated();
       } catch (error) {

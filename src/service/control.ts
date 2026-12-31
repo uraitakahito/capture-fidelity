@@ -127,15 +127,11 @@ export const startControl = async (options: ControlOptions): Promise<Control> =>
   let busy = false;
 
   const check = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
-    // 塞がっていれば、本文を読む前に断る
-    if (busy) {
-      res.setHeader("retry-after", "5");
-      send(res, 429, { error: "busy" });
-      return;
-    }
-    busy = true;
     const started = performance.now();
-    let attemptId = "-";
+    // 本文は、塞ぐ前に読む (本文を送らない頼みが、待ち受けを塞がないように。本文は 64 KiB まで)
+    const text = await readBody(req).catch(() => undefined);
+    const request = text === undefined ? undefined : parseCheckRequest(text);
+    const attemptId = request?.attemptId ?? "-";
     const done = (status: number, outcome: string, body: unknown): void => {
       // 頼む側が切った後は、答える相手が居ない
       if (!res.destroyed) send(res, status, body);
@@ -144,19 +140,24 @@ export const startControl = async (options: ControlOptions): Promise<Control> =>
           `ms=${String(Math.round(performance.now() - started))}`,
       );
     };
+    if (request === undefined) {
+      done(400, "bad-request", { error: "bad-request" });
+      return;
+    }
+    if (busy) {
+      res.setHeader("retry-after", "5");
+      send(res, 429, { error: "busy" });
+      return;
+    }
+    busy = true;
     // 頼む側が繋ぎを切ったら、やめる (次の頼みを、済まない 1 件で待たせない)
     const abort = new AbortController();
     res.on("close", () => {
       if (!res.writableEnded) abort.abort();
     });
+    // 本文を読んでいる間に、もう切られていた時
+    if (res.destroyed) abort.abort();
     try {
-      const text = await readBody(req);
-      const request = text === undefined ? undefined : parseCheckRequest(text);
-      if (request === undefined) {
-        done(400, "bad-request", { error: "bad-request" });
-        return;
-      }
-      attemptId = request.attemptId;
       if (
         request.version.viewer !== options.version.viewer ||
         request.version.judge !== options.version.judge
@@ -165,6 +166,8 @@ export const startControl = async (options: ControlOptions): Promise<Control> =>
         return;
       }
       const wacz = await fetchWacz(request.waczUrl, { ...options.fetch, signal: abort.signal });
+      // 取っている間に、もうやめていた時は、確かめに入らない
+      abort.signal.throwIfAborted();
       const result = await options.check(wacz, abort.signal);
       const verdict = result.report.verdict;
       done(

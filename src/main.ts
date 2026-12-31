@@ -37,6 +37,7 @@ import {
 import { isolationArgs, MANAGED_POLICY, type ReplayAddress } from "./replay/chromium.js";
 import { startReplayHost } from "./replay/host.js";
 import { connectReplayer, ReplayError } from "./replay/replayer.js";
+import { readEnv } from "./service/env.js";
 import { pickSelfAddress } from "./service/self-address.js";
 import { startService } from "./service/serve.js";
 import { fetchViewer, makeLock, ViewerRefused } from "./viewer/fetch.js";
@@ -55,9 +56,11 @@ const USAGE = `usage:
   node dist/main.js check <WACZ>… --cdp <URL> --replay <host:port> [--out <folder>]
       [--tolerance <0〜765>] [--max-different <0〜1>] [--min-compared <0〜1>]
   node dist/main.js serve --cdp <URL> --replay <host:port> --wacz-origin <origin>
-      [--replay-listen <host>] [--control <host:port>] [--max-wacz-bytes <数>] [--fetch-timeout-ms <数>]
+      [--replay-listen <host>] [--self <host>] [--control <host:port>]
+      [--max-wacz-bytes <数>] [--fetch-timeout-ms <数>]
       (旗の代わりに、環境変数 FIDELITY_CDP_URL・FIDELITY_REPLAY・FIDELITY_WACZ_ORIGIN・
-       FIDELITY_REPLAY_LISTEN・FIDELITY_CONTROL・FIDELITY_MAX_WACZ_BYTES・FIDELITY_FETCH_TIMEOUT_MS)`;
+       FIDELITY_REPLAY_LISTEN・FIDELITY_SELF・FIDELITY_CONTROL・FIDELITY_MAX_WACZ_BYTES・
+       FIDELITY_FETCH_TIMEOUT_MS。空の値は、無い物として扱う)`;
 
 /** 打ち方が違う。 */
 class UsageError extends Error {}
@@ -199,15 +202,16 @@ const serve = async (args: readonly string[]): Promise<number> => {
       cdp: { type: "string" },
       replay: { type: "string" },
       "replay-listen": { type: "string" },
+      self: { type: "string" },
       control: { type: "string" },
       "wacz-origin": { type: "string" },
       "max-wacz-bytes": { type: "string" },
       "fetch-timeout-ms": { type: "string" },
     },
   });
-  const env = process.env;
-  const cdpUrl = values.cdp ?? env["FIDELITY_CDP_URL"];
-  const waczOrigin = values["wacz-origin"] ?? env["FIDELITY_WACZ_ORIGIN"];
+  const env = (name: string): string | undefined => readEnv(process.env, name);
+  const cdpUrl = values.cdp ?? env("FIDELITY_CDP_URL");
+  const waczOrigin = values["wacz-origin"] ?? env("FIDELITY_WACZ_ORIGIN");
   if (cdpUrl === undefined || waczOrigin === undefined) {
     throw new UsageError("--cdp と --wacz-origin が要る");
   }
@@ -220,15 +224,15 @@ const serve = async (args: readonly string[]): Promise<number> => {
   if (origin !== waczOrigin.replace(/\/$/, "") || !/^https?:/.test(origin)) {
     throw new UsageError("--wacz-origin は http://host:port で書く (path を付けない)");
   }
-  const replay = parseAddress(values.replay ?? env["FIDELITY_REPLAY"]);
-  const control = parseAddress(values.control ?? env["FIDELITY_CONTROL"] ?? DEFAULT_CONTROL);
+  const replay = parseAddress(values.replay ?? env("FIDELITY_REPLAY"));
+  const control = parseAddress(values.control ?? env("FIDELITY_CONTROL") ?? DEFAULT_CONTROL);
   const maxWaczBytes = numberOption(
-    values["max-wacz-bytes"] ?? env["FIDELITY_MAX_WACZ_BYTES"],
+    values["max-wacz-bytes"] ?? env("FIDELITY_MAX_WACZ_BYTES"),
     DEFAULT_MAX_WACZ_BYTES,
     "--max-wacz-bytes",
   );
   const fetchTimeoutMs = numberOption(
-    values["fetch-timeout-ms"] ?? env["FIDELITY_FETCH_TIMEOUT_MS"],
+    values["fetch-timeout-ms"] ?? env("FIDELITY_FETCH_TIMEOUT_MS"),
     DEFAULT_FETCH_TIMEOUT_MS,
     "--fetch-timeout-ms",
   );
@@ -239,17 +243,18 @@ const serve = async (args: readonly string[]): Promise<number> => {
   const pkg = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8")) as {
     version: string;
   };
-  const self = pickSelfAddress(
-    replay.host,
-    Object.values(networkInterfaces()).flat().filter(isDefined),
-  );
+  // Chromium から見た、このサービスの住所。渡されなければ、再生用の待ち受けと同じ subnet の口を選ぶ
+  const self =
+    values.self ??
+    env("FIDELITY_SELF") ??
+    pickSelfAddress(replay.host, Object.values(networkInterfaces()).flat().filter(isDefined));
   const log = (line: string): void => {
     console.log(`${new Date().toISOString()} ${line}`);
   };
   const service = await startService({
     cdpUrl,
     replay,
-    replayListen: values["replay-listen"] ?? env["FIDELITY_REPLAY_LISTEN"] ?? replay.host,
+    replayListen: values["replay-listen"] ?? env("FIDELITY_REPLAY_LISTEN") ?? replay.host,
     self,
     control,
     waczOrigin: origin,
@@ -259,8 +264,8 @@ const serve = async (args: readonly string[]): Promise<number> => {
     viewer: { tag: lock.tag, commit: lock.commit },
     build: {
       version: pkg.version,
-      tag: env["FIDELITY_GIT_TAG"] === "" ? undefined : env["FIDELITY_GIT_TAG"],
-      revision: env["FIDELITY_GIT_REV"] === "" ? undefined : env["FIDELITY_GIT_REV"],
+      tag: env("FIDELITY_GIT_TAG"),
+      revision: env("FIDELITY_GIT_REV"),
     },
     log,
   });
