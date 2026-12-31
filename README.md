@@ -211,6 +211,16 @@ It needs:
 
 These tests are not part of `pnpm run check` and do not run in CI.
 
+### Documentation site
+
+`docs-site/` holds the documentation as a site, in English and Japanese (an npm project of its
+own). `npm ci --prefix docs-site` once, then `pnpm run site:check` builds it and checks that every
+page exists in both languages. The `docs` workflow publishes it from version tags.
+
+Publishing needs two repository settings: GitHub Pages with "GitHub Actions" as its source, and,
+on the `github-pages` environment, a deployment rule that allows `v*` tags (a new repository
+allows only the `main` branch, and a deployment from a tag is then refused).
+
 ### Releasing
 
 The version is the `version` in `package.json`; the tag is that version with a `v` in front.
@@ -221,7 +231,8 @@ The version is the `version` in `package.json`; the tag is that version with a `
    then tag the merge commit with an annotated tag and push it:
    `git tag -a vX.Y.Z -m "vX.Y.Z — summary"`.
 3. The `Release` workflow checks that the tag matches `package.json` and is annotated, runs
-   `pnpm run check`, and creates the GitHub release from the tag's message.
+   `pnpm run check`, and creates the GitHub release from the tag's message. The `docs` workflow
+   publishes the documentation site from the same tag.
 
 A tag that has been pushed is not moved. To fix a release, release the next version.
 
