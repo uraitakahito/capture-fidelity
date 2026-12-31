@@ -67,7 +67,7 @@ content-type: application/json
 ```
 
 ```json
-{ "waczUrl": "…", "attemptId": "…", "version": { "viewer": "v0.14.0", "judge": 2 } }
+{ "waczUrl": "…", "attemptId": "…", "version": { "viewer": "v0.15.0", "judge": 3 } }
 ```
 
 `version` is what the caller read from `/__version`; if it no longer matches, the request is

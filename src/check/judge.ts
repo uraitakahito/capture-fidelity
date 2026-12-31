@@ -12,8 +12,9 @@ import type { Comparison } from "../compare/pixels.js";
  *
  *   1  0.1.0
  *   2  待ちの数えから、ビューア自身の要求を外した (0.2.0)
+ *   3  倍率が 1 でない取り込みも比べる (0.4.0)
  */
-export const JUDGE_VERSION = 2;
+export const JUDGE_VERSION = 3;
 
 /** 判定の線。 */
 export interface Thresholds {

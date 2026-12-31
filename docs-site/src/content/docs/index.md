@@ -39,13 +39,8 @@ not on the next, and the result follows what was shown.
 A WACZ is not replayed at all, and the result is Undetermined, when:
 
 - it has no screenshot from capture time,
-- the Chromium that would replay it is a different version from the one that captured it,
-- it has no record of how the capture waited,
-- it was captured at a device pixel ratio other than 1.
-
-The last one is a limit of the comparison, for now: the screenshot BrowserHive keeps is the size
-of the viewport whatever the device pixel ratio, and the replay is not yet photographed the same
-way.
+- the Chromium that would replay it is a different version from the one that captured it, or
+- it has no record of how the capture waited.
 
 ## Where to go next
 

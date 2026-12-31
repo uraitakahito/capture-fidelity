@@ -2,7 +2,7 @@
  * 絵の file (WebP・PNG) と、画素の並びの行き来。sharp を使うのは、ここだけ。
  */
 import sharp from "sharp";
-import type { Pixels } from "./pixels.js";
+import type { Pixels, Rect } from "./pixels.js";
 
 /** 絵として開けない。 */
 export class ImageError extends Error {
@@ -33,6 +33,29 @@ export const imageSize = async (bytes: Uint8Array): Promise<{ width: number; hei
     return { width, height };
   } catch {
     throw new ImageError("絵として開けない");
+  }
+};
+
+/**
+ * 絵の file から矩形を切り出して、WebP にする。絵の外に出る矩形は断る。
+ *
+ * WebP の圧縮は 16 画素の升ごとなので、圧縮した後に切り出すと、升の位置が、そこだけを撮った絵とずれる。
+ * 画素を欠かさない絵 (PNG) を渡し、切り出した後に 1 度だけ圧縮すること。
+ */
+export const cropToWebp = async (
+  bytes: Uint8Array,
+  rect: Rect,
+  quality: number,
+): Promise<Uint8Array> => {
+  try {
+    return new Uint8Array(
+      await sharp(bytes)
+        .extract({ left: rect.x, top: rect.y, width: rect.width, height: rect.height })
+        .webp({ quality })
+        .toBuffer(),
+    );
+  } catch {
+    throw new ImageError("絵を切り出せない");
   }
 };
 

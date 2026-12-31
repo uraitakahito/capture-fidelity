@@ -1,6 +1,6 @@
 import sharp, { type WebpOptions } from "sharp";
 import { describe, expect, it } from "vitest";
-import { decodeImage, encodeLosslessWebp, ImageError } from "../src/compare/image.js";
+import { cropToWebp, decodeImage, encodeLosslessWebp, ImageError } from "../src/compare/image.js";
 import { comparePixels, type Pixels } from "../src/compare/pixels.js";
 
 /** 左半分が赤・右半分が青の絵 (透過なし)。 */
@@ -68,5 +68,57 @@ describe("encodeLosslessWebp", () => {
     const decoded = await decodeImage(await encodeLosslessWebp(original));
 
     expect(comparePixels(original, decoded, { tolerance: 0 }).different).toBe(0);
+  });
+});
+
+describe("cropToWebp", () => {
+  const BAND = 37;
+  const WIDTH = 320;
+  const HEIGHT = 200;
+  const QUALITY = 80;
+
+  /** 字のように細かい模様 (決まった種の乱数の、2 画素の白黒)。上の帯は赤。 */
+  const detailed = (band: number): Pixels => {
+    const height = band + HEIGHT;
+    const data = new Uint8Array(WIDTH * height * 4).fill(255);
+    let seed = 7;
+    for (let y = 0; y < HEIGHT; y += 2) {
+      for (let x = 0; x < WIDTH; x += 2) {
+        seed = (seed * 1103515245 + 12345) % 2147483648;
+        const value = seed / 2147483648 < 0.4 ? 20 : 250;
+        for (const [dx, dy] of [
+          [0, 0],
+          [1, 0],
+          [0, 1],
+          [1, 1],
+        ] as const) {
+          data.set([value, value, value], ((band + y + dy) * WIDTH + x + dx) * 4);
+        }
+      }
+    }
+    for (let at = 0; at < band * WIDTH; at += 1) data.set([255, 0, 0], at * 4);
+    return { width: WIDTH, height, data };
+  };
+  const window = { x: 0, y: BAND, width: WIDTH, height: HEIGHT };
+
+  it("帯を落としてから圧縮した絵は、初めから窓だけを同じ品質で圧縮した絵と、画素まで同じ", async () => {
+    const captured = await decodeImage(await webp(detailed(0), { quality: QUALITY }));
+    const png = await sharp(detailed(BAND).data, {
+      raw: { width: WIDTH, height: BAND + HEIGHT, channels: 4 },
+    })
+      .png()
+      .toBuffer();
+
+    const cropped = await decodeImage(await cropToWebp(png, window, QUALITY));
+
+    expect(comparePixels(captured, cropped, { tolerance: 0 }).different).toBe(0);
+  });
+
+  it("絵の外に出る矩形は断る", async () => {
+    const original = await encodeLosslessWebp(detailed(BAND));
+
+    await expect(cropToWebp(original, { ...window, y: BAND + 1 }, QUALITY)).rejects.toThrow(
+      ImageError,
+    );
   });
 });

@@ -153,17 +153,15 @@ export const checkWacz = async (
     if (!(error instanceof ImageError)) throw error;
     return stop(undetermined("picture-unreadable", "not-an-image"));
   }
-  // 撮った時の絵が、窓 × 倍率 の大きさでなければ、同じ窓で再生しても比べられない。
-  // BrowserHive の節目の絵は、倍率に依らず窓の大きさで残る (BrowserHive WARC Profile の
-  // screenshot-content)。なので、倍率が 1 でない取り込みは、いつもここで「判じられない」になる
-  const wantedWidth = Math.round(facts.viewport.width * devicePixelRatio);
-  const wantedHeight = Math.round(facts.viewport.height * devicePixelRatio);
-  if (capturedPixels.width !== wantedWidth || capturedPixels.height !== wantedHeight) {
+  // 再生の絵は、倍率に依らず窓の大きさで撮る (BrowserHive の節目の絵がそう残るので、揃えてある)。
+  // 撮った時の絵がその大きさでなければ、同じ窓で再生しても比べられない
+  const { width, height } = facts.viewport;
+  if (capturedPixels.width !== width || capturedPixels.height !== height) {
     return stop(
       undetermined(
         "size-mismatch",
         `撮った時の絵が ${String(capturedPixels.width)}×${String(capturedPixels.height)} で、` +
-          `窓 × 倍率 の ${String(wantedWidth)}×${String(wantedHeight)} と違う`,
+          `窓の ${String(width)}×${String(height)} と違う`,
       ),
       picture.webp,
     );

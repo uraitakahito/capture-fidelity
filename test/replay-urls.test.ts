@@ -45,8 +45,8 @@ describe("viewerUrl", () => {
 describe("toPictureRect", () => {
   const VIEWPORT = { width: 1280, height: 800 };
 
-  it("倍率 1 では、CSS の px がそのまま絵の画素になる", () => {
-    expect(toPictureRect({ left: 10, top: 20, right: 110, bottom: 70 }, VIEWPORT, 1)).toEqual({
+  it("CSS の px が、そのまま絵の画素になる", () => {
+    expect(toPictureRect({ left: 10, top: 20, right: 110, bottom: 70 }, VIEWPORT)).toEqual({
       x: 10,
       y: 20,
       width: 100,
@@ -54,23 +54,17 @@ describe("toPictureRect", () => {
     });
   });
 
-  it("倍率 2 では、位置も大きさも 2 倍になる", () => {
-    expect(toPictureRect({ left: 10, top: 20, right: 110, bottom: 70 }, VIEWPORT, 2)).toEqual({
-      x: 20,
-      y: 40,
-      width: 200,
-      height: 100,
+  it("半端な位置は、外へ広げる (動く所を、取りこぼさない)", () => {
+    expect(toPictureRect({ left: 10.4, top: 20.6, right: 110.2, bottom: 70.1 }, VIEWPORT)).toEqual({
+      x: 10,
+      y: 20,
+      width: 101,
+      height: 51,
     });
   });
 
-  it("半端な位置は、外へ広げる (動く所を、取りこぼさない)", () => {
-    expect(
-      toPictureRect({ left: 10.4, top: 20.6, right: 110.2, bottom: 70.1 }, VIEWPORT, 1),
-    ).toEqual({ x: 10, y: 20, width: 101, height: 51 });
-  });
-
   it("絵からはみ出す分は切る", () => {
-    expect(toPictureRect({ left: -50, top: 700, right: 2000, bottom: 900 }, VIEWPORT, 1)).toEqual({
+    expect(toPictureRect({ left: -50, top: 700, right: 2000, bottom: 900 }, VIEWPORT)).toEqual({
       x: 0,
       y: 700,
       width: 1280,
@@ -80,10 +74,10 @@ describe("toPictureRect", () => {
 
   it("絵の外に在る物は undefined", () => {
     expect(
-      toPictureRect({ left: 0, top: 900, right: 100, bottom: 1000 }, VIEWPORT, 1),
+      toPictureRect({ left: 0, top: 900, right: 100, bottom: 1000 }, VIEWPORT),
     ).toBeUndefined();
     expect(
-      toPictureRect({ left: -200, top: 0, right: -100, bottom: 100 }, VIEWPORT, 1),
+      toPictureRect({ left: -200, top: 0, right: -100, bottom: 100 }, VIEWPORT),
     ).toBeUndefined();
   });
 });

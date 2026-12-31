@@ -28,10 +28,8 @@ The result is one of:
 | Differs      | `differs`        | The replay does not match, or the viewer could not find the page in the archive.                                                                      |
 | Undetermined | `undetermined`   | The two cannot be compared: there is no screenshot from capture time, the Chromium version differs, the replay failed, or too much of the page moves. |
 
-A WACZ with no screenshot from capture time, a different Chromium version, no record of how the
-capture waited, or a device pixel ratio other than 1 is not replayed at all. The last one is a
-limit of the comparison, for now: the screenshot BrowserHive keeps is the size of the viewport
-whatever the device pixel ratio, and the replay is not yet photographed the same way.
+A WACZ with no screenshot from capture time, a different Chromium version, or no record of how the
+capture waited is not replayed at all.
 
 A result describes one replay. The viewer does not show every page the same way each time: a page
 that loads parts with a synchronous XMLHttpRequest, for example, may show them on one visit and
@@ -107,7 +105,7 @@ URL); the service never logs it and never returns it.
 | `GET /__version` | Its own version, the fidelity version (viewer tag and judge version), the thresholds, and the Chromium it can reach (or `null`). |
 | `POST /checks`   | Checks one WACZ. One at a time.                                                                                                  |
 
-`POST /checks` needs the header `authorization: Bearer <FIDELITY_TOKEN>`. It takes `{"waczUrl": "…", "attemptId": "…", "version": {"viewer": "v0.14.0", "judge": 2}}`.
+`POST /checks` needs the header `authorization: Bearer <FIDELITY_TOKEN>`. It takes `{"waczUrl": "…", "attemptId": "…", "version": {"viewer": "v0.15.0", "judge": 3}}`.
 `version` is what the caller read from `/__version`; if it no longer matches, the request is
 refused, so a result is never recorded under the wrong version.
 
