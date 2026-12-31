@@ -34,7 +34,7 @@ pnpm run viewer:fetch   # 固定した capture-player のビューアを viewer/
 
 この試験は、`pnpm run check` に入っていません。CI でも流しません。
 
-`test/fixtures` の中身は、みな作り物です。ページは capture-fidelity のために書いた物で、実在のサイトの写しではありません。
+`test/fixtures` の中身は、全て作り物です。ページは capture-fidelity のために書いた物で、実在のサイトの写しではありません。
 
 ## この site
 

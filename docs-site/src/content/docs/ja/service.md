@@ -25,6 +25,8 @@ node dist/main.js serve --cdp http://127.0.0.1:9222 --replay 192.0.2.1:18513 \
 | `--max-wacz-bytes`   | `FIDELITY_MAX_WACZ_BYTES`   | 268435456          | 受ける WACZ の、いちばん大きい大きさです。                                                                                                                                                |
 | `--fetch-timeout-ms` | `FIDELITY_FETCH_TIMEOUT_MS` | 30000              | WACZ を取るのに使ってよい長さです。                                                                                                                                                       |
 
+`FIDELITY_TOKEN`（必ず要る。32 字以上）は、頼む側が `POST /checks` に付ける token です。旗では受けません。旗は、process の一覧に見えるためです。
+
 値が空の環境変数は、無い物として扱います。
 
 サービスは、鍵を持ちません。頼む側が、サービスがそのまま取れる URL（署名付きの URL）を渡します。サービスは、その URL を log に出さず、答えにも載せません。
@@ -48,11 +50,19 @@ node dist/main.js serve --cdp http://127.0.0.1:9222 --replay 192.0.2.1:18513 \
 
 ### 頼み
 
+```http
+POST /checks
+authorization: Bearer <FIDELITY_TOKEN>
+content-type: application/json
+```
+
 ```json
 { "waczUrl": "…", "attemptId": "…", "version": { "viewer": "v0.14.0", "judge": 2 } }
 ```
 
 `version` は、頼む側が `/__version` から読んだ値です。今の値と合わなければ、頼みを断ります。結果が、違う版の物として記録される事を防ぎます。
+
+token は、頼む側でない所から来た頼みを断ります。再生するページは制御用の待ち受けに届きませんが、サービスと同じ network に居る物は届くためです。`GET /healthz` と `GET /__version` は token 無しで答えるので、その network に居る物は、版を読めます。
 
 ### 答え
 
@@ -68,11 +78,12 @@ node dist/main.js serve --cdp http://127.0.0.1:9222 --replay 192.0.2.1:18513 \
 
 ### 誤り
 
-結果のほかは、みな誤りです。形は `{"error": "<語>"}` で、URL は載りません。
+結果のほかは、全て誤りです。形は `{"error": "<語>"}` で、URL は載りません。
 
 | 状態 | `error`                                                                  | やり直して通りうるか                                        |
 | ---- | ------------------------------------------------------------------------ | ----------------------------------------------------------- |
 | 400  | `bad-request`, `url-not-allowed`                                         | 通りません。                                                |
+| 401  | `unauthorized`                                                           | 通りません。token が無いか、違います。                      |
 | 409  | `version-mismatch`（答えに、今の `version` が載ります）                  | 通りません。`/__version` を読み直してください。             |
 | 422  | `wacz-unreadable`, `wacz-too-large`, `wacz-redirected`, `wacz-not-found` | 通りません。                                                |
 | 429  | `busy`                                                                   | 通りえます。少し後に、やり直してください。                  |
@@ -95,7 +106,7 @@ repository の `Dockerfile` が、サービスの image を作ります。image 
 - **Chromium は入っていません。** サービスは、別の container で動く、外へ出られない形の Chromium に繋ぎます。
 - **build の引数。** `GIT_TAG` と `GIT_REV` は、`GET /__version` が `tag` と `revision` として答える値です。
 - **待ち受け。** container の中では、2 つの待ち受けとも、どの interface でも待ち受けます（`FIDELITY_CONTROL=0.0.0.0:18500`・`FIDELITY_REPLAY_LISTEN=0.0.0.0`）。誰が届くかは、port の出し方で決まります。
-- **既定の無い値。** `FIDELITY_REPLAY`・`FIDELITY_CDP_URL`・`FIDELITY_WACZ_ORIGIN` には既定が在りません。container を起こす側が決めます。
+- **既定の無い値。** `FIDELITY_REPLAY`・`FIDELITY_CDP_URL`・`FIDELITY_WACZ_ORIGIN`・`FIDELITY_TOKEN` には既定が在りません。container を起こす側が決めます。
 
 ## 手元の一式
 
@@ -104,6 +115,7 @@ repository の `Dockerfile` が、サービスの image を作ります。image 
 ```sh
 export FIDELITY_CHROMIUM_IMAGE=…   # BrowserHive が撮るのに使う Chromium の image
 export FIDELITY_WACZ_ORIGIN=http://192.168.214.1:8333
+export FIDELITY_TOKEN="$(openssl rand -hex 32)"
 pnpm run build                     # stack.sh が、Chromium の旗と policy を出すのに使います
 scripts/stack.sh build
 scripts/stack.sh up
@@ -118,15 +130,19 @@ scripts/stack.sh down
 | `scripts/stack.sh down`   | 両方を止め、network を消します。                                                     |
 | `scripts/stack.sh status` | 動いている物を見せます。                                                             |
 
-| 環境変数                  | 既定                   | 意味                                                                                                                                                                                                                                                                                       |
-| ------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `FIDELITY_CHROMIUM_IMAGE` | （`up` に必ず要る）    | BrowserHive が撮るのに使う Chromium の image です。CDP を 9222 番の port で出し、`CHROMIUM_EXTRA_ARGS` を Chromium に渡します。tag か digest で書きます。                                                                                                                                  |
-| `FIDELITY_WACZ_ORIGIN`    | （`up` に必ず要る）    | WACZ を取ってよい、ただ 1 つの宛先です。`http://host:port` の形で書きます。サービスの container は host だけに届く network にしか居ないので、保管庫は host の上に在り、network の gateway の住所（既定では `192.168.214.1`）で名指します。保管庫は、その住所で待ち受けている事が要ります。 |
-| `FIDELITY_IMAGE`          | `fidelity-service:dev` | サービスの image です。                                                                                                                                                                                                                                                                    |
-| `FIDELITY_STACK_SUBNET`   | `192.168.214.0/24`     | host だけに届く network の /24 です。                                                                                                                                                                                                                                                      |
-| `FIDELITY_CONTROL_PORT`   | `18500`                | 制御用の待ち受けの port です。host の loopback に出ます。                                                                                                                                                                                                                                  |
-| `FIDELITY_CONTAINER_CLI`  | `container`            | container の命令です（既定は Apple Container）。                                                                                                                                                                                                                                           |
+| 環境変数                  | 既定                   | 意味                                                                                                                                                                                                                                                                               |
+| ------------------------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FIDELITY_CHROMIUM_IMAGE` | （`up` に必ず要る）    | BrowserHive が撮るのに使う Chromium の image です。CDP を 9222 番の port で出し、`CHROMIUM_EXTRA_ARGS` を Chromium に渡します。tag か digest で書きます。                                                                                                                          |
+| `FIDELITY_WACZ_ORIGIN`    | （`up` に必ず要る）    | WACZ を取ってよい、ただ 1 つの宛先です。`http://host:port` の形で書きます。`FIDELITY_STORE_NETWORK` を渡す時は、その network での保管庫の名で書きます。渡さない時は、保管庫が host の上に在り、network の gateway の住所（既定では `192.168.214.1`）で待ち受けている事が要ります。 |
+| `FIDELITY_TOKEN`          | （`up` に必ず要る）    | 頼む側が `POST /checks` に付ける token です。                                                                                                                                                                                                                                      |
+| `FIDELITY_STORE_NETWORK`  | （無し）               | 保管庫が居る、既に在る container の network です。サービスは、host だけに届く network のほかに、ここにも居ます。Chromium は居ません。                                                                                                                                              |
+| `FIDELITY_IMAGE`          | `fidelity-service:dev` | サービスの image です。                                                                                                                                                                                                                                                            |
+| `FIDELITY_STACK_SUBNET`   | `192.168.214.0/24`     | host だけに届く network の /24 です。                                                                                                                                                                                                                                              |
+| `FIDELITY_CONTROL_PORT`   | `18500`                | 制御用の待ち受けの port です。host の loopback に出ます。                                                                                                                                                                                                                          |
+| `FIDELITY_CONTAINER_CLI`  | `container`            | container の命令です（既定は Apple Container）。                                                                                                                                                                                                                                   |
 
 2 つが互いを見つける仕組みは、次のとおりです。Chromium の起動の旗は、再生用の待ち受けを名指しします。サービスには、Chromium の CDP の住所を渡します。どちらも、起きる前に相手の住所が要ります。そのために host へ出す物は在りません。2 つは network の中でじかに話します。新しい network は住所を順に配るので、先に起こすサービスは `.2`、Chromium は `.3` になります。script は、起こした後にそれを確かめ、違えば止めます。host へ出すのは、制御用の待ち受けの loopback だけです。CDP は、どこにも出しません。
+
+`FIDELITY_STORE_NETWORK` を渡すと、サービスは口を 2 つ持ち、その network に居る物から制御用の待ち受けに届きます。それを断るのが token です。再生用の待ち受けは、host だけに届く側の住所にしか置きません。サービスは packet を中継しないので、Chromium の出口にはなりません。
 
 Chromium を外へ出さない物は、起動の旗と管理の policy（どちらも `node dist/main.js chromium …` が出すので、先に `pnpm run build` を流します）・host だけに届く network・DNS（Domain Name System）の resolver を渡さない事です。Chromium の image は、取り込みに使った物と同じ物を使います。Chromium の版が違うと、再生の確かめは「判じられない」になります。それぞれの説明は、[外へ出られない形](/isolation/)のページに在ります。

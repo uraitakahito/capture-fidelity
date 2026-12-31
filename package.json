@@ -41,7 +41,7 @@
     "packageManager が唯一の出どころ。CI (pnpm/action-setup) もここから読む。"
   ],
   "name": "capture-fidelity",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Checks how faithfully an archived page replays, by comparing the replay with the screenshot taken at capture time. Part of Web Capture.",
   "license": "Unlicense",
   "private": true,

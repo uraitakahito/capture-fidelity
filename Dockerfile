@@ -53,8 +53,8 @@ ENV NODE_ENV=production \
     FIDELITY_GIT_REV=${GIT_REV}
 # Inside the container both listeners bind every interface: who can reach them is
 # decided by how the ports are published. FIDELITY_REPLAY (the replay listener's
-# address as Chromium sees it), FIDELITY_CDP_URL and FIDELITY_WACZ_ORIGIN have no
-# default; whoever starts the container sets them.
+# address as Chromium sees it), FIDELITY_CDP_URL, FIDELITY_WACZ_ORIGIN and
+# FIDELITY_TOKEN have no default; whoever starts the container sets them.
 ENV FIDELITY_CONTROL=0.0.0.0:18500 \
     FIDELITY_REPLAY_LISTEN=0.0.0.0
 

@@ -92,7 +92,9 @@ node dist/main.js serve --cdp http://127.0.0.1:9222 --replay 192.0.2.1:18513 \
 | `--max-wacz-bytes`   | `FIDELITY_MAX_WACZ_BYTES`   | 268435456          | Largest WACZ accepted.                                                                                                                                                                   |
 | `--fetch-timeout-ms` | `FIDELITY_FETCH_TIMEOUT_MS` | 30000              | Time allowed for fetching the WACZ.                                                                                                                                                      |
 
-An environment variable that is set but empty counts as not set.
+`FIDELITY_TOKEN` (required, 32 characters or more) is the token callers send with `POST /checks`. It has no option, since
+options show up in the process list. An environment variable that is set but empty counts as not
+set.
 
 The service holds no keys. The caller passes a URL the service can fetch as it is (a presigned
 URL); the service never logs it and never returns it.
@@ -105,7 +107,7 @@ URL); the service never logs it and never returns it.
 | `GET /__version` | Its own version, the fidelity version (viewer tag and judge version), the thresholds, and the Chromium it can reach (or `null`). |
 | `POST /checks`   | Checks one WACZ. One at a time.                                                                                                  |
 
-`POST /checks` takes `{"waczUrl": "…", "attemptId": "…", "version": {"viewer": "v0.14.0", "judge": 2}}`.
+`POST /checks` needs the header `authorization: Bearer <FIDELITY_TOKEN>`. It takes `{"waczUrl": "…", "attemptId": "…", "version": {"viewer": "v0.14.0", "judge": 2}}`.
 `version` is what the caller read from `/__version`; if it no longer matches, the request is
 refused, so a result is never recorded under the wrong version.
 
@@ -119,6 +121,7 @@ Anything else is an error, `{"error": "<word>"}`, and never contains a URL:
 | Status | `error`                                                                  | Worth retrying?                         |
 | ------ | ------------------------------------------------------------------------ | --------------------------------------- |
 | 400    | `bad-request`, `url-not-allowed`                                         | No.                                     |
+| 401    | `unauthorized`                                                           | No; the token is missing or wrong.      |
 | 409    | `version-mismatch` (the answer carries the current `version`)            | No; read `/__version` again.            |
 | 422    | `wacz-unreadable`, `wacz-too-large`, `wacz-redirected`, `wacz-not-found` | No.                                     |
 | 429    | `busy`                                                                   | Yes, a little later.                    |
@@ -146,14 +149,17 @@ pnpm run build                # stack.sh prints Chromium's flags and policy with
 scripts/stack.sh build        # builds the image fidelity-service:dev
 FIDELITY_CHROMIUM_IMAGE=<the Chromium image BrowserHive captures with> \
 FIDELITY_WACZ_ORIGIN=http://192.168.214.1:8333 \
+FIDELITY_TOKEN="$(openssl rand -hex 32)" \
   scripts/stack.sh up         # the control listener is then at http://127.0.0.1:18500
 scripts/stack.sh down
 ```
 
-The service container is on the host-only network and nowhere else, so the store it fetches WACZ
-files from has to be on the host: `FIDELITY_WACZ_ORIGIN` names it by the network's gateway
-address (`192.168.214.1` unless `FIDELITY_STACK_SUBNET` says otherwise), and the store has to
-listen there.
+As above, the service container is on the host-only network and nowhere else, so the store it
+fetches WACZ files from has to be on the host: `FIDELITY_WACZ_ORIGIN` names it by the network's
+gateway address (`192.168.214.1` unless `FIDELITY_STACK_SUBNET` says otherwise), and the store has
+to listen there. When the store runs in a container, set `FIDELITY_STORE_NETWORK` to its network
+and name the store as it is known there: the service then joins that network too, and Chromium
+does not.
 
 Use the very Chromium image the captures were made with: a check is Undetermined when the
 Chromium versions differ. Nothing but the control listener is published to the host, and that

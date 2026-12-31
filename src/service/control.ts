@@ -3,13 +3,14 @@
  *
  *   GET  /healthz     起きているか
  *   GET  /__version   自分の版・検収の版・繋いでいる Chromium の版
- *   POST /checks      WACZ 1 本を確かめる。1 度に 1 件だけ (塞がっていれば 429)
+ *   POST /checks      WACZ 1 本を確かめる。1 度に 1 件だけ (塞がっていれば 429)。token が要る
  *
  * 答えは 2 種類: 判定 (200。同じ・違いあり・判じられない) と、誤り (判定でない答え。下の表)。
  * 誤りの本文は `{ "error": "<訳の語>" }` で、URL は載せない。log にも URL は出さない (URL は署名を含む)。
  *
  *   状態  訳の語                                   やり直して通りうるか
  *   400   bad-request・url-not-allowed             通らない
+ *   401   unauthorized                             通らない (token が無い・違う)
  *   409   version-mismatch                         通らない (版を聞き直してから)
  *   422   wacz-unreadable・wacz-too-large・
  *         wacz-redirected・wacz-not-found          通らない
@@ -20,7 +21,12 @@
  *         replay-unreachable                       通りうる (直った後に)
  *
  * この待ち受けは、再生するページから届いてはいけない (頼みを装える)。届かない事は、再生の前の確かめが見る。
+ *
+ * token は、再生するページでない所から来る、装った頼みを断る。サービスが保管庫の network にも居る時、その
+ * network の container (外のページを開く Chromium も居る) から、ここに届くため。ページは token を知らないので、
+ * 自分の名をこの住所に引き替えて (DNS rebinding)、同じ origin の頼みを装っても通らない。
  */
+import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { CheckResult } from "../check/check.js";
@@ -46,6 +52,8 @@ export interface ControlOptions {
   /** 0 なら、空いている番号。 */
   port: number;
   version: FidelityVersion;
+  /** `POST /checks` に要る token (`authorization: Bearer <token>`)。 */
+  token: string;
   /** `/__version` の答え。 */
   describe: () => Promise<Record<string, unknown>>;
   fetch: Omit<FetchOptions, "signal">;
@@ -121,6 +129,14 @@ const readBody = async (req: IncomingMessage): Promise<string | undefined> => {
     chunks.push(chunk as Buffer);
   }
   return Buffer.concat(chunks).toString("utf8");
+};
+
+const sha256 = (text: string): Buffer => createHash("sha256").update(text).digest();
+
+/** 頼みの token が合うか。長さや、どこまで合ったかで、かかる時間が変わらないように、指紋どうしを比べる。 */
+const isAuthorized = (req: IncomingMessage, token: string): boolean => {
+  const given = /^Bearer (.+)$/i.exec(req.headers.authorization ?? "")?.[1];
+  return given !== undefined && timingSafeEqual(sha256(given), sha256(token));
 };
 
 export const startControl = async (options: ControlOptions): Promise<Control> => {
@@ -212,6 +228,14 @@ export const startControl = async (options: ControlOptions): Promise<Control> =>
       if (path === "/checks") {
         if (req.method !== "POST") {
           send(res, 405, { error: "method-not-allowed" });
+          return;
+        }
+        // 本文を読む前に断る
+        if (!isAuthorized(req, options.token)) {
+          res.setHeader("www-authenticate", "Bearer");
+          res.setHeader("connection", "close");
+          send(res, 401, { error: "unauthorized" });
+          options.log("check attempt=- status=401 outcome=unauthorized");
           return;
         }
         await check(req, res);
