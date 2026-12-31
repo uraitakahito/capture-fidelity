@@ -1,10 +1,11 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { JUDGE_VERSION } from "../src/check/judge.js";
 import { type connectReplayer, ReplayError } from "../src/replay/replayer.js";
 import { type Service, startService } from "../src/service/serve.js";
+import { VIEWER_FILES } from "../src/viewer/lock.js";
 import { startStore, type Store } from "./helpers/store.js";
 
 type Connect = typeof connectReplayer;
@@ -22,6 +23,8 @@ let service: Service | undefined;
 beforeAll(async () => {
   store = await startStore({ "bad.wacz": NOT_A_WACZ });
   viewerDir = await mkdtemp(join(tmpdir(), "capture-fidelity-serve-"));
+  // 再生用の待ち受けは、起きる時にビューアの file を読む (中身は、この試験では使わない)
+  for (const name of VIEWER_FILES) await writeFile(join(viewerDir, name), name);
 });
 
 afterAll(async () => {
