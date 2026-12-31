@@ -8,17 +8,25 @@
  *   node dist/main.js chromium policy         Chromium の管理の policy (JSON) を出す
  *   node dist/main.js check <WACZ>… --cdp <URL> --replay <host:port> [--out <folder>]
  *                                             WACZ を再生し、撮った時の絵と比べて、判定を出す
+ *   node dist/main.js serve --cdp <URL> --replay <host:port> --wacz-origin <origin>
+ *                                             頼まれた WACZ を取って確かめる待ち受けを起こす
  *
- * viewer の 2 つと check は、打った folder の viewer.lock.json と viewer/ を使う。
+ * viewer の 2 つと check・serve は、打った folder の viewer.lock.json と viewer/ を使う。
  * 終わりの値: 0 = 済んだ (check は、判定に依らない)・1 = 断った (訳を出す。check は、読めない WACZ が
  * 1 本でも在った時も)・2 = 打ち方が違う。
  */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { networkInterfaces } from "node:os";
 import { basename, join } from "node:path";
 import { parseArgs } from "node:util";
 import { type CheckResult, checkWacz } from "./check/check.js";
 import { finishRun } from "./check/finish.js";
-import { checkThresholds, DEFAULT_THRESHOLDS, type Thresholds } from "./check/judge.js";
+import {
+  checkThresholds,
+  DEFAULT_THRESHOLDS,
+  JUDGE_VERSION,
+  type Thresholds,
+} from "./check/judge.js";
 import {
   numbersLine,
   renderHtml,
@@ -29,6 +37,9 @@ import {
 import { isolationArgs, MANAGED_POLICY, type ReplayAddress } from "./replay/chromium.js";
 import { startReplayHost } from "./replay/host.js";
 import { connectReplayer, ReplayError } from "./replay/replayer.js";
+import { readEnv } from "./service/env.js";
+import { pickSelfAddress } from "./service/self-address.js";
+import { startService } from "./service/serve.js";
 import { fetchViewer, makeLock, ViewerRefused } from "./viewer/fetch.js";
 import { formatLock, LockError, parseLock } from "./viewer/lock.js";
 import { systemDeps } from "./viewer/system.js";
@@ -43,10 +54,18 @@ const USAGE = `usage:
   node dist/main.js chromium args --replay <host:port>
   node dist/main.js chromium policy
   node dist/main.js check <WACZ>… --cdp <URL> --replay <host:port> [--out <folder>]
-      [--tolerance <0〜765>] [--max-different <0〜1>] [--min-compared <0〜1>]`;
+      [--tolerance <0〜765>] [--max-different <0〜1>] [--min-compared <0〜1>]
+  node dist/main.js serve --cdp <URL> --replay <host:port> --wacz-origin <origin>
+      [--replay-listen <host>] [--self <host>] [--control <host:port>]
+      [--max-wacz-bytes <数>] [--fetch-timeout-ms <数>]
+      (旗の代わりに、環境変数 FIDELITY_CDP_URL・FIDELITY_REPLAY・FIDELITY_WACZ_ORIGIN・
+       FIDELITY_REPLAY_LISTEN・FIDELITY_SELF・FIDELITY_CONTROL・FIDELITY_MAX_WACZ_BYTES・
+       FIDELITY_FETCH_TIMEOUT_MS。空の値は、無い物として扱う)`;
 
 /** 打ち方が違う。 */
 class UsageError extends Error {}
+
+const isDefined = <T>(value: T | undefined): value is T => value !== undefined;
 
 /** `host:port` を読む。 */
 const parseAddress = (text: string | undefined): ReplayAddress => {
@@ -170,9 +189,103 @@ const check = async (args: readonly string[]): Promise<number> => {
   }
 };
 
+/** 既定の、制御用の待ち受けの住所 (この機械の中からだけ届く)。 */
+const DEFAULT_CONTROL = "127.0.0.1:18500";
+/** 既定の、WACZ の大きさの上限 (256 MiB)。 */
+const DEFAULT_MAX_WACZ_BYTES = 256 * 1024 * 1024;
+const DEFAULT_FETCH_TIMEOUT_MS = 30_000;
+
+const serve = async (args: readonly string[]): Promise<number> => {
+  const { values } = parseArgs({
+    args: [...args],
+    options: {
+      cdp: { type: "string" },
+      replay: { type: "string" },
+      "replay-listen": { type: "string" },
+      self: { type: "string" },
+      control: { type: "string" },
+      "wacz-origin": { type: "string" },
+      "max-wacz-bytes": { type: "string" },
+      "fetch-timeout-ms": { type: "string" },
+    },
+  });
+  const env = (name: string): string | undefined => readEnv(process.env, name);
+  const cdpUrl = values.cdp ?? env("FIDELITY_CDP_URL");
+  const waczOrigin = values["wacz-origin"] ?? env("FIDELITY_WACZ_ORIGIN");
+  if (cdpUrl === undefined || waczOrigin === undefined) {
+    throw new UsageError("--cdp と --wacz-origin が要る");
+  }
+  let origin: string;
+  try {
+    origin = new URL(waczOrigin).origin;
+  } catch {
+    throw new UsageError("--wacz-origin は http://host:port で書く");
+  }
+  if (origin !== waczOrigin.replace(/\/$/, "") || !/^https?:/.test(origin)) {
+    throw new UsageError("--wacz-origin は http://host:port で書く (path を付けない)");
+  }
+  const replay = parseAddress(values.replay ?? env("FIDELITY_REPLAY"));
+  const control = parseAddress(values.control ?? env("FIDELITY_CONTROL") ?? DEFAULT_CONTROL);
+  const maxWaczBytes = numberOption(
+    values["max-wacz-bytes"] ?? env("FIDELITY_MAX_WACZ_BYTES"),
+    DEFAULT_MAX_WACZ_BYTES,
+    "--max-wacz-bytes",
+  );
+  const fetchTimeoutMs = numberOption(
+    values["fetch-timeout-ms"] ?? env("FIDELITY_FETCH_TIMEOUT_MS"),
+    DEFAULT_FETCH_TIMEOUT_MS,
+    "--fetch-timeout-ms",
+  );
+  if (maxWaczBytes <= 0 || fetchTimeoutMs <= 0) {
+    throw new UsageError("--max-wacz-bytes と --fetch-timeout-ms は、0 より大きい数で書く");
+  }
+  const lock = parseLock(await readFile(LOCK_FILE, "utf8"));
+  const pkg = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8")) as {
+    version: string;
+  };
+  // Chromium から見た、このサービスの住所。渡されなければ、再生用の待ち受けと同じ subnet の口を選ぶ
+  const self =
+    values.self ??
+    env("FIDELITY_SELF") ??
+    pickSelfAddress(replay.host, Object.values(networkInterfaces()).flat().filter(isDefined));
+  const log = (line: string): void => {
+    console.log(`${new Date().toISOString()} ${line}`);
+  };
+  const service = await startService({
+    cdpUrl,
+    replay,
+    replayListen: values["replay-listen"] ?? env("FIDELITY_REPLAY_LISTEN") ?? replay.host,
+    self,
+    control,
+    waczOrigin: origin,
+    maxWaczBytes,
+    fetchTimeoutMs,
+    viewerDir: VIEWER_DIR,
+    viewer: { tag: lock.tag, commit: lock.commit },
+    build: {
+      version: pkg.version,
+      tag: env("FIDELITY_GIT_TAG"),
+      revision: env("FIDELITY_GIT_REV"),
+    },
+    log,
+  });
+  log(
+    `serve control=${control.host}:${String(service.controlPort)} replay=${replay.host}:${String(service.replayPort)} ` +
+      `self=${self} viewer=${lock.tag} judge=${String(JUDGE_VERSION)}`,
+  );
+  // 止める合図 (container の stop) まで、待ち受け続ける
+  await new Promise<void>((resolve) => {
+    process.once("SIGTERM", resolve);
+    process.once("SIGINT", resolve);
+  });
+  await service.close();
+  return 0;
+};
+
 const main = async (argv: readonly string[]): Promise<number> => {
   const [group, command, tag, ...rest] = argv;
   if (group === "check") return check(argv.slice(1));
+  if (group === "serve") return serve(argv.slice(1));
   if (group === "chromium" && command === "args") {
     const { values } = parseArgs({ args: argv.slice(2), options: { replay: { type: "string" } } });
     console.log(isolationArgs(parseAddress(values.replay)).join(" "));

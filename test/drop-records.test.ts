@@ -33,8 +33,17 @@ describe("dropRecords", () => {
     const original = openWacz(bytes).stagePicture("after-load");
     const dropped = openWacz(dropRecords(bytes, [CSS, IMAGE])).stagePicture("after-load");
 
-    expect(original.kind).toBe("picture");
-    expect(dropped).toEqual(original);
+    if (original.kind !== "picture") throw new Error("元の WACZ から絵を取り出せない");
+    // 絵そのものは同じ。WACZ の file の中の位置は、前のレコードを抜いた分だけ前へ寄る
+    expect(dropped).toMatchObject({
+      kind: "picture",
+      webp: original.webp,
+      date: original.date,
+      record: original.record,
+    });
+    if (dropped.kind !== "picture") throw new Error("抜いた WACZ から絵を取り出せない");
+    expect(dropped.location?.waczLength).toBe(original.location?.waczLength);
+    expect(dropped.location?.waczOffset).toBeLessThan(original.location?.waczOffset ?? 0);
   });
 
   it("WARC には、抜いた URL のレコードが、応答も要求も残らない", async () => {

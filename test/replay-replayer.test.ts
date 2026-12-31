@@ -116,6 +116,107 @@ describe("replayerFor", () => {
     expect(host.opened).toBe(0);
   });
 
+  it("名指しの、届いてはいけない待ち受けに届く Chromium は、通さない (再生もしない)", async () => {
+    const FORBIDDEN = "http://192.0.2.9:18600/healthz";
+    const host = fakeHost();
+    // ほかは外へ出られない形のとおりだが、名指しの待ち受けにだけ届く
+    const browser = fakeBrowser((url) => (url === FORBIDDEN ? 200 : isolatedAnswers(200)(url)));
+    const replayer = await replayerFor(browser, { ...optionsFor(host), forbidden: [FORBIDDEN] });
+
+    expect(await problemOf(replayer.replay(REQUEST))).toBe("not-isolated");
+    expect(browser.visited).toContain(FORBIDDEN);
+    expect(host.opened).toBe(0);
+  });
+
+  it("名指しの待ち受けに届かなければ、確かめは通る", async () => {
+    const FORBIDDEN = "http://192.0.2.9:18600/healthz";
+    const host = fakeHost();
+    const browser = fakeBrowser(isolatedAnswers(200));
+    const replayer = await replayerFor(browser, { ...optionsFor(host), forbidden: [FORBIDDEN] });
+
+    expect(await problemOf(replayer.assertIsolated())).toBe("resolved");
+    expect(browser.visited).toContain(FORBIDDEN);
+  });
+
+  it("繋ぎを切る時は、途中の試行の context を閉じてから切る (context は、切っても Chromium に残る)", async () => {
+    const events: string[] = [];
+    const host = fakeHost();
+    // 確かめは通り、ビューアを開く所で、いつまでも返らない (再生の途中)
+    let hang: (() => void) | undefined;
+    const page = {
+      goto: (url: string) => {
+        const answer = isolatedAnswers(200)(url);
+        if (url.startsWith(`${ORIGIN}/token/`)) {
+          return new Promise((_resolve, reject) => {
+            hang = () => {
+              reject(new Error("Target closed"));
+            };
+          });
+        }
+        return typeof answer === "number"
+          ? Promise.resolve({ status: () => answer })
+          : Promise.reject(new Error(answer));
+      },
+      evaluate: () => Promise.resolve(undefined),
+      on: () => undefined,
+      setViewport: () => Promise.resolve(),
+      createCDPSession: () =>
+        Promise.resolve({ send: () => Promise.resolve({}), on: () => undefined }),
+      frames: () => [],
+    };
+    let contexts = 0;
+    const browser = {
+      version: () => Promise.resolve("Chrome/0.0.0.0"),
+      createBrowserContext: () => {
+        contexts += 1;
+        const id = contexts;
+        return Promise.resolve({
+          newPage: () => Promise.resolve(page),
+          close: () => {
+            events.push(`context ${String(id)} を閉じた`);
+            hang?.();
+            return Promise.resolve();
+          },
+        });
+      },
+      disconnect: () => {
+        events.push("繋ぎを切った");
+        return Promise.resolve();
+      },
+    } as unknown as Browser;
+    const replayer = await replayerFor(browser, optionsFor(host));
+
+    const running = problemOf(replayer.replay(REQUEST));
+    await expect.poll(() => hang !== undefined).toBe(true);
+    await replayer.close();
+
+    // 確かめの context (1 つ目) は、確かめの終わりに閉じてある。再生の context (2 つ目) を、切る前に閉じる
+    expect(events).toEqual(["context 1 を閉じた", "context 2 を閉じた", "繋ぎを切った"]);
+    expect(await running).toBe("host-unreachable");
+    expect(host.closed).toBe(1);
+  });
+
+  it("頼まれた時は、繋いだ時に残っていた context を閉じる (既定の context は残す)", async () => {
+    const closed: string[] = [];
+    const context = (name: string) => ({
+      close: () => {
+        closed.push(name);
+        return Promise.resolve();
+      },
+    });
+    const kept = context("既定");
+    const browser = {
+      version: () => Promise.resolve("Chrome/0.0.0.0"),
+      defaultBrowserContext: () => kept,
+      browserContexts: () => [kept, context("残り 1"), context("残り 2")],
+      disconnect: () => Promise.resolve(),
+    } as unknown as Browser;
+
+    await replayerFor(browser, { ...optionsFor(fakeHost()), disposeLeftovers: true });
+
+    expect(closed).toEqual(["残り 1", "残り 2"]);
+  });
+
   it("再生用の待ち受けに届かない Chromium は host-unreachable", async () => {
     const host = fakeHost();
     const browser = fakeBrowser(() => PROXY_REFUSED);

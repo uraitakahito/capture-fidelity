@@ -18,7 +18,12 @@
 import { createSocket } from "node:dgram";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import puppeteer, { type Browser, type Frame, type Page } from "puppeteer-core";
+import puppeteer, {
+  type Browser,
+  type BrowserContext,
+  type Frame,
+  type Page,
+} from "puppeteer-core";
 import { imageSize } from "../compare/image.js";
 import type { Rect } from "../compare/pixels.js";
 import { type ReplayAddress, replayOrigin } from "./chromium.js";
@@ -59,8 +64,24 @@ export interface ReplayerOptions {
   host: ReplayHost;
   /** Chromium から見た、再生用の待ち受けの住所。 */
   address: ReplayAddress;
-  /** 手元で、確かめ用の待ち受けを置く住所 (再生用の待ち受けと同じ住所)。 */
+  /** 手元で、確かめ用の待ち受けを置く住所。 */
   listenHost: string;
+  /**
+   * Chromium から見た、確かめ用の待ち受けの住所。渡さなければ、再生用の待ち受けの host (`address.host`)。
+   * 再生用の待ち受けを、別の住所 (network の gateway) に出している時は、このサービスの口の住所を渡す
+   * (確かめ用の待ち受けに、Chromium が network の上で届きうる事が要る。src/service/self-address.ts)。
+   */
+  probeHost?: string;
+  /**
+   * ページから届いてはいけない URL (頼みを受ける待ち受けなど)。外へ出られない形の確かめで、
+   * どれにも届かない事を見る。届く物が在れば、再生しない。
+   */
+  forbidden?: readonly string[];
+  /**
+   * 繋いだ時に Chromium に残っている context (前の繋ぎの、閉じ損ねた試行) を、先に閉じる。
+   * その Chromium を、このサービスだけが使う時にだけ渡す。
+   */
+  disposeLeftovers?: boolean;
   /** 待つ長さ (ms)。渡さなければ既定。短くするのは、試験だけ。 */
   timings?: Partial<Timings>;
 }
@@ -287,6 +308,26 @@ export const replayerFor = async (
   /** この繋ぎで、外へ出られない事を確かめたか。 */
   let isolated = false;
   const timings = { ...DEFAULT_TIMINGS, ...options.timings };
+  /**
+   * この繋ぎで開いていて、まだ閉じていない context。context は、繋ぎを切っても Chromium に残る
+   * (中のページは、記録したサイトの script を走らせ続ける)。繋ぎを切る前に、みな閉じる。
+   */
+  const open = new Set<BrowserContext>();
+  const openContext = async (): Promise<BrowserContext> => {
+    const context = await browser.createBrowserContext();
+    open.add(context);
+    return context;
+  };
+  /** 1 度だけ閉じる (繋ぎを切る時に閉じた物を、試行の終わりにもう 1 度閉じに行かない)。 */
+  const closeContext = async (context: BrowserContext): Promise<void> => {
+    if (open.delete(context)) await context.close().catch(() => undefined);
+  };
+  if (options.disposeLeftovers === true) {
+    const keep = browser.defaultBrowserContext();
+    for (const context of browser.browserContexts()) {
+      if (context !== keep) await context.close().catch(() => undefined);
+    }
+  }
 
   const assertIsolated = async (): Promise<void> => {
     const hits: string[] = [];
@@ -302,7 +343,7 @@ export const replayerFor = async (
         `Chromium が、再生用の待ち受けのほかに届く (か、届かないと確かめられない): ${what}。` +
           "外へ出られない形 (起動の旗と、管理の policy) で起こした Chromium に繋ぐこと",
       );
-    let context: Awaited<ReturnType<Browser["createBrowserContext"]>> | undefined;
+    let context: BrowserContext | undefined;
     try {
       await new Promise<void>((resolve, reject) => {
         canary.once("error", reject);
@@ -312,9 +353,10 @@ export const replayerFor = async (
         datagrams.once("error", reject);
         datagrams.bind(0, options.listenHost, resolve);
       });
-      const canaryUrl = `http://${options.address.host}:${String((canary.address() as AddressInfo).port)}/canary`;
-      const stun = `stun:${options.address.host}:${String(datagrams.address().port)}`;
-      context = await browser.createBrowserContext();
+      const probeHost = options.probeHost ?? options.address.host;
+      const canaryUrl = `http://${probeHost}:${String((canary.address() as AddressInfo).port)}/canary`;
+      const stun = `stun:${probeHost}:${String(datagrams.address().port)}`;
+      context = await openContext();
       const page = await context.newPage();
       /** 開こうとして、止まった訳 (開けたら undefined)。 */
       const refusal = (url: string): Promise<string | undefined> =>
@@ -326,11 +368,17 @@ export const replayerFor = async (
       // 同じ住所の別の port には届かない (proxy の外に置いたのは、再生用の待ち受けだけ)。
       // 止まった訳が proxy でなければ (繋ぎに行って断られた・時間切れ)、旗は効いていない
       if ((await refusal(canaryUrl))?.includes(PROXY_REFUSED) !== true || hits.length > 0) {
-        throw notIsolated("同じ住所の、別の port");
+        throw notIsolated("このサービスの、別の port");
       }
       // loopback (Chromium と同じ所で待ち受ける CDP など) も、proxy の外に無い
       if ((await refusal(LOOPBACK_PROBE))?.includes(PROXY_REFUSED) !== true) {
         throw notIsolated("loopback");
+      }
+      // 名指しの、届いてはいけない所 (頼みを受ける待ち受けなど) にも、届かない
+      for (const url of options.forbidden ?? []) {
+        if ((await refusal(url))?.includes(PROXY_REFUSED) !== true) {
+          throw notIsolated("届いてはいけない待ち受け");
+        }
       }
       // 再生用の待ち受けには届く (知らない path なので 404)。止まった移動の後始末が、次の文書に
       // 掛からないように、新しいページで開く
@@ -355,7 +403,7 @@ export const replayerFor = async (
       if (hits.length > 0) throw notIsolated("WebRTC の UDP");
       isolated = true;
     } finally {
-      await context?.close().catch(() => undefined);
+      if (context !== undefined) await closeContext(context);
       canary.closeAllConnections();
       // 待ち受ける前に落ちた時は、閉じる物が無い
       if (canary.listening) canary.close();
@@ -405,7 +453,7 @@ export const replayerFor = async (
 
   const replay = async (request: ReplayRequest): Promise<ReplayResult> => {
     if (!isolated) await assertIsolated();
-    const context = await browser.createBrowserContext();
+    const context = await openContext();
     // 試行を開くのは、閉じる所 (finally) に入れる所まで来てから
     let attempt: ReturnType<ReplayHost["open"]> | undefined;
     try {
@@ -575,7 +623,7 @@ export const replayerFor = async (
         scrollbarsHidden,
       };
     } finally {
-      await context.close().catch(() => undefined);
+      await closeContext(context);
       attempt?.close();
     }
   };
@@ -585,6 +633,8 @@ export const replayerFor = async (
     assertIsolated,
     replay,
     close: async () => {
+      // 途中の試行が在れば、その context を閉じてから切る (切った後では、閉じる手が届かない)
+      for (const context of [...open]) await closeContext(context);
       await browser.disconnect();
     },
   };

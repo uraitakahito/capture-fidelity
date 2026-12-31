@@ -73,10 +73,23 @@ export interface CheckReport {
   numbers?: Numbers;
 }
 
+/** 撮った時の絵が、WACZ のどこに在るか。 */
+export interface CapturedPictureLocation {
+  /** 絵のレコードの id (`urn:uuid:…`)。 */
+  recordId: string;
+  /** 絵 (WebP) の長さ。 */
+  bytes: number;
+  /** 絵のレコード (gzip の member) の、WACZ の file の中の位置と長さ。位置で読めない WACZ では undefined。 */
+  waczOffset: number | undefined;
+  waczLength: number | undefined;
+}
+
 /** 報告と、報告に添える絵 (どれも WebP)。 */
 export interface CheckResult {
   report: CheckReport;
   pictures: { captured?: Uint8Array; replayed?: Uint8Array; diff?: Uint8Array };
+  /** 撮った時の絵を取り出せた時だけ在る。 */
+  captured?: CapturedPictureLocation;
 }
 
 /** URL を、URL の決まりで整えた字にする。URL として読めなければ、そのまま。 */
@@ -103,12 +116,23 @@ export const checkWacz = async (
     page: facts.page,
     browser: { captured: facts.browser, replayed: replayer.product },
   };
+  const picture = wacz.stagePicture(AFTER_LOAD);
+  /** 撮った時の絵の在り処。絵を取り出せた時だけ在る。 */
+  const located: CapturedPictureLocation | undefined =
+    picture.kind === "picture"
+      ? {
+          recordId: picture.record,
+          bytes: picture.webp.length,
+          waczOffset: picture.location?.waczOffset,
+          waczLength: picture.location?.waczLength,
+        }
+      : undefined;
   const stop = (verdict: Verdict, captured?: Uint8Array): CheckResult => ({
     report: { ...base, verdict },
     pictures: captured === undefined ? {} : { captured },
+    ...(captured !== undefined && located !== undefined && { captured: located }),
   });
 
-  const picture = wacz.stagePicture(AFTER_LOAD);
   if (picture.kind === "skipped") return stop(undetermined("no-picture", picture.reason));
   if (picture.kind === "none") return stop(undetermined("no-picture"));
   if (picture.kind === "problem") return stop(undetermined("picture-unreadable", picture.problem));
@@ -189,6 +213,7 @@ export const checkWacz = async (
     return {
       report: { ...base, verdict: { verdict: "differs", reason: "not-found" }, replay },
       pictures,
+      captured: located,
     };
   }
   // 撮った時の絵は、スクロールバーを隠して撮ってある。隠せなかった再生の絵とは、比べない
@@ -196,6 +221,7 @@ export const checkWacz = async (
     return {
       report: { ...base, verdict: undetermined("replay-failed", "scrollbars-not-hidden"), replay },
       pictures,
+      captured: located,
     };
   }
 
@@ -207,6 +233,7 @@ export const checkWacz = async (
     return {
       report: { ...base, verdict: undetermined("replay-failed", "not-an-image"), replay },
       pictures,
+      captured: located,
     };
   }
   let comparison: Comparison;
@@ -220,11 +247,13 @@ export const checkWacz = async (
     return {
       report: { ...base, verdict: undetermined("size-mismatch", error.message), replay },
       pictures,
+      captured: located,
     };
   }
   const { diff, ...numbers } = comparison;
   return {
     report: { ...base, verdict: judge(thresholds, replayed, comparison), replay, numbers },
     pictures: { ...pictures, diff: await encodeLosslessWebp(diff) },
+    captured: located,
   };
 };
