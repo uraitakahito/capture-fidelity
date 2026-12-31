@@ -46,7 +46,7 @@ pnpm run site:build        # site を docs-site/dist に建てる
 pnpm run site:check        # 建ててから、2 つの言語のページと link を見る
 ```
 
-ページは、`docs-site/src/content/docs/`（英語）と `docs-site/src/content/docs/ja/`（日本語）に、同じ file 名で置きます。日本語のページが無いと、何も言わずに英語のページが出ます。そのため、片方にしか無いページが在ると、`site:check` が落ちます。日本語のページの本文の link が英語のページを指していても、落ちます。
+ページは、`docs-site/src/content/docs/`（英語）と `docs-site/src/content/docs/ja/`（日本語）に、同じ file 名で置きます。日本語のページが無いと、何も言わずに英語のページが出ます。そのため、片方にしか無いページが在ると、`site:check` が落ちます。本文の link が site の外の path を指す時と、日本語のページの本文の link が英語のページを指す時も、落ちます。
 
 ## release
 

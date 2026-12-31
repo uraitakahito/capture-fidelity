@@ -118,7 +118,7 @@ if (problems.length > 0) {
   console.error(`✗ doc check failed (${String(problems.length)} problem(s)):`);
   for (const problem of problems) console.error(`  - ${problem}`);
   console.error(
-    "\nEvery page must exist in both languages, under the same file name, and a Japanese page must link to Japanese pages.",
+    "\nEvery page must exist in both languages, under the same file name. Links must stay inside the site, and a Japanese page must link to Japanese pages.",
   );
   process.exit(1);
 }

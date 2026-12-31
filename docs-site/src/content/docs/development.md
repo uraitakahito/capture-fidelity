@@ -56,8 +56,8 @@ pnpm run site:check        # build, then check both languages exist and links st
 
 Pages live in `docs-site/src/content/docs/` (English) and `docs-site/src/content/docs/ja/`
 (Japanese), under the same file name. A Japanese page that is missing falls back to English
-without a word, so `site:check` fails when a page exists in only one of the two. It also fails when a link in the
-text of a Japanese page leads to an English page.
+without a word, so `site:check` fails when a page exists in only one of the two. It also fails when a link in
+the text of a page leads outside the site, or from a Japanese page to an English one.
 
 ## Releasing
 

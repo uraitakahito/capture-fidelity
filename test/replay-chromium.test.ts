@@ -45,7 +45,12 @@ describe("isolationArgs", () => {
 describe("hostPort・replayOrigin", () => {
   it("住所を host:port と、http の origin にする", () => {
     expect(hostPort(ADDRESS)).toBe("192.0.2.10:18513");
-    expect(replayOrigin({ host: "replay.internal", port: 80 })).toBe("http://replay.internal:80");
+    // origin は、URL の決まりで整えた形 (Chromium が要求の URL に書く形) になる
+    expect(replayOrigin({ host: "replay.internal", port: 80 })).toBe("http://replay.internal");
+    expect(replayOrigin({ host: "Replay.Internal", port: 18513 })).toBe(
+      "http://replay.internal:18513",
+    );
+    expect(replayOrigin({ host: "192.168.212.1", port: 18513 })).toBe("http://192.168.212.1:18513");
   });
 });
 
