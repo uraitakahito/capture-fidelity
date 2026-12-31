@@ -26,11 +26,12 @@ pnpm run viewer:fetch   # 固定した capture-player のビューアを viewer/
 - 1 つの再生が、次の再生に何も残さない事
 - サービスが HTTP で答える事（ページから制御用の待ち受けに届く Chromium を断る事も）
 
-試験は、host だけに届く network の上に、使い捨ての Chromium の container を 5 つ起こし、終わったら消します。要る物は、次のとおりです。
+試験は、host だけに届く network の上に、使い捨ての Chromium の container を 5 つ起こし、終わったら消します。そのうち 1 つは守りの無い対照で、名前を引けます。6 つ目の container は、そのための小さな resolver で、試験の 2 つの名前だけに答え、どこへも回しません。要る物は、次のとおりです。
 
 - 先に `pnpm run viewer:fetch`
 - host だけに届く network を作れる container の runtime（Apple Container の `container network create --internal` に合わせて書いてあります。命令の名は `FIDELITY_E2E_CONTAINER_CLI` で渡します）
 - `FIDELITY_E2E_CHROMIUM_IMAGE`: CDP（Chrome DevTools Protocol）を 9222 番の port で出し、`CHROMIUM_EXTRA_ARGS` を Chromium に渡す、Chromium の image
+- resolver を動かす Node.js 26 の image（`FIDELITY_E2E_NODE_IMAGE`。既定は `docker.io/library/node:26-alpine`）
 
 この試験は、`pnpm run check` に入っていません。CI でも流しません。
 

@@ -24,6 +24,8 @@ export interface NetLogFindings {
   resolved: string[];
   /** UDP を送った宛先 (`address:port`)。 */
   udpSent: string[];
+  /** TCP で繋ごうとした宛先 (`address:port`)。繋がったとは限らない。名前で開いたなら、引けた番地が載る。 */
+  tcpTried: string[];
 }
 
 interface NetLogEvent {
@@ -41,6 +43,7 @@ const RESOLVE_JOB = "HOST_RESOLVER_MANAGER_JOB";
 const DNS_QUERY = "DNS_TRANSACTION_QUERY";
 const UDP_SENT = "UDP_BYTES_SENT";
 const UDP_CONNECT = "UDP_CONNECT";
+const TCP_ATTEMPT = "TCP_CONNECT_ATTEMPT";
 
 /** `scheme://host:port`・`host:port`・`host.` から、host だけを取る。 */
 const bareHost = (text: string): string =>
@@ -78,10 +81,12 @@ export const readNetLog = (text: string): NetLogFindings => {
   const dnsQuery = typeOf(DNS_QUERY);
   const udpSent = typeOf(UDP_SENT);
   const udpConnect = typeOf(UDP_CONNECT);
+  const tcpAttempt = typeOf(TCP_ATTEMPT);
 
   const asked = new Set<string>();
   const resolved = new Set<string>();
   const sent = new Set<string>();
+  const tried = new Set<string>();
   /** socket (source の id) → 繋いだ宛先。送った宛先が出来事に載らない時に使う。 */
   const connected = new Map<number, string>();
   for (const line of text.slice(mark + EVENTS_MARK.length).split("\n")) {
@@ -102,6 +107,7 @@ export const readNetLog = (text: string): NetLogFindings => {
     const qname = params["qname"];
     if (event.type === dnsQuery && typeof qname === "string") resolved.add(bareHost(qname));
     const address = params["address"];
+    if (event.type === tcpAttempt && typeof address === "string") tried.add(address);
     if (
       event.type === udpConnect &&
       typeof address === "string" &&
@@ -119,5 +125,10 @@ export const readNetLog = (text: string): NetLogFindings => {
       sent.add(to ?? "unknown");
     }
   }
-  return { asked: [...asked].sort(), resolved: [...resolved].sort(), udpSent: [...sent].sort() };
+  return {
+    asked: [...asked].sort(),
+    resolved: [...resolved].sort(),
+    udpSent: [...sent].sort(),
+    tcpTried: [...tried].sort(),
+  };
 };
