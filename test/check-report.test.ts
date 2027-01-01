@@ -77,6 +77,22 @@ describe("attemptsLine", () => {
     ).toBe("再生 2 度: 違いあり（絵が違う） 35.000% → 同じ");
   });
 
+  it("待ちが延びて数えなかった回は、そう書く", () => {
+    expect(
+      attemptsLine(
+        report(
+          { verdict: "same" },
+          {
+            attempts: [
+              { ...first, late: true },
+              { verdict: { verdict: "same" }, late: false },
+            ],
+          },
+        ),
+      ),
+    ).toBe("再生 2 度: 違いあり（絵が違う） 35.000%・延びたので数えない → 同じ");
+  });
+
   it("1 度なら空", () => {
     expect(attemptsLine(report(first.verdict, { attempts: [first] }))).toBe("");
     expect(attemptsLine(report({ verdict: "undetermined", reason: "no-picture" }))).toBe("");

@@ -22,16 +22,17 @@ For a WACZ written by BrowserHive (the part of Web Capture that captures pages),
 
 ## The three results
 
-| Result       | In `report.json` | Meaning                                                                                                                                               |
-| ------------ | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Same         | `same`           | The replay matches the screenshot taken at capture time.                                                                                              |
-| Differs      | `differs`        | The replay does not match, or the viewer could not find the page in the archive.                                                                      |
-| Undetermined | `undetermined`   | The two cannot be compared: there is no screenshot from capture time, the Chromium version differs, the replay failed, or too much of the page moves. |
+| Result       | In `report.json` | Meaning                                                                                                                                                                    |
+| ------------ | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Same         | `same`           | The replay matches the screenshot taken at capture time.                                                                                                                   |
+| Differs      | `differs`        | The replay does not match, or the viewer could not find the page in the archive.                                                                                           |
+| Undetermined | `undetermined`   | The two cannot be compared: there is no screenshot from capture time, the Chromium version differs, the replay failed or kept running late, or too much of the page moves. |
 
 Where the lines between the three are drawn is on the [Thresholds](/thresholds/) page.
 
 A result describes what one replay showed, or two when the first one Differs
-([why](/thresholds/#differs-takes-two-replays)). The viewer does not show every page the same way
+([why](/thresholds/#differs-takes-two-replays)). Replays that ran late
+[do not count](/thresholds/#a-replay-that-ran-late-does-not-count). The viewer does not show every page the same way
 each time: a page that loads parts with a synchronous XMLHttpRequest, for example, may show them on
 one visit and not on the next, and the result follows what was shown.
 

@@ -579,6 +579,7 @@ describe("checkWacz: 「違いあり」は、2 度とも違った時だけ", () 
         comparedRatio: 1,
         differentRatio: 0,
         settle: { endedBy: "quiet", waitedMs: 1100 },
+        late: false,
       },
     ]);
     expect(failed.calls).toHaveLength(1);
@@ -668,5 +669,93 @@ describe("checkWacz: 「違いあり」は、2 度とも違った時だけ", () 
     await expect(checkWith(shown(await allDiffers()), new Error("Target closed"))).rejects.toThrow(
       "Target closed",
     );
+  });
+});
+
+describe("checkWacz: 待ちが延びた再生は数えない", () => {
+  // 作り物の WACZ の最長は 3000 ms。尾の 100 ms と、許しの 300 ms を足した 3400 ms までは数える
+  const LATE = { settle: { endedBy: "deadline", waitedMs: 3401 } } as const;
+  const ON_TIME = { settle: { endedBy: "deadline", waitedMs: 3400 } } as const;
+  const LATE_DIFFERS = { verdict: { verdict: "differs", reason: "pixels" }, late: true };
+  const white = () => picture(WHITE);
+  const red = () => picture(RED);
+  const corner = () => picture(WHITE, RED);
+  const checkWith = async (...answers: ReplayResult[]) => {
+    const replayer = replayerOf(answers);
+    const result = await checkWacz(waczWith(await white()), replayer, THRESHOLDS);
+    return { result, replays: replayer.calls.length };
+  };
+
+  it("線のちょうどまでは数え、越えたら数えずにし直す", async () => {
+    const onTime = await checkWith(shown(await white(), ON_TIME));
+    const late = await checkWith(shown(await red(), LATE), shown(await white(), ON_TIME));
+
+    expect(onTime.replays).toBe(1);
+    expect(late.replays).toBe(2);
+    expect(verdictOf(late.result)).toEqual({ verdict: "same" });
+    expect(late.result.report.attempts).toMatchObject([
+      LATE_DIFFERS,
+      { verdict: { verdict: "same" }, late: false },
+    ]);
+  });
+
+  it("延びた回は、「同じ」でも数えない", async () => {
+    const broken = shown(await red());
+
+    const { result, replays } = await checkWith(shown(await white(), LATE), broken, broken);
+
+    expect(replays).toBe(3);
+    expect(verdictOf(result)).toEqual({ verdict: "differs", reason: "pixels" });
+  });
+
+  it("延びた回を挟んでも、数えた 2 度とも違えば「違いあり」で、数えた内の小さい方を見せる", async () => {
+    const small = shown(await corner());
+    const { result, replays } = await checkWith(
+      shown(await red()),
+      shown(await white(), { ...LATE, notFound: true }),
+      shown(await corner(), LATE),
+      small,
+    );
+
+    expect(replays).toBe(4);
+    expect(verdictOf(result)).toEqual({ verdict: "differs", reason: "pixels" });
+    expect(result.pictures.replayed).toEqual(small.webp);
+  });
+
+  it("4 度とも延びたら「判じられない」で、最後の回の絵と数を添える", async () => {
+    const late = shown(await red(), LATE);
+    const last = shown(await corner(), LATE);
+
+    const { result, replays } = await checkWith(late, late, late, last);
+
+    expect(replays).toBe(4);
+    expect(verdictOf(result)).toEqual({
+      verdict: "undetermined",
+      reason: "replay-late",
+      detail: "4 度の内 4 度の待ちが延びた",
+    });
+    expect(result.pictures.replayed).toEqual(last.webp);
+    expect(result.report.numbers?.different).toBe(16);
+    expect(result.report.attempts).toMatchObject([
+      LATE_DIFFERS,
+      LATE_DIFFERS,
+      LATE_DIFFERS,
+      LATE_DIFFERS,
+    ]);
+  });
+
+  it("数えた「違いあり」が 1 つだけなら「判じられない」で、その回の絵と数を添える", async () => {
+    const late = shown(await red(), LATE);
+    const counted = shown(await corner());
+
+    const { result, replays } = await checkWith(late, counted, late, late);
+
+    expect(replays).toBe(4);
+    expect(verdictOf(result)).toMatchObject({
+      verdict: "undetermined",
+      reason: "replay-late",
+      detail: "4 度の内 3 度の待ちが延びた",
+    });
+    expect(result.pictures.replayed).toEqual(counted.webp);
   });
 });

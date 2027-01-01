@@ -69,6 +69,19 @@ export const POLL_MS = 100;
 /** 合図の後に置く尾 (ms)。BrowserHive の既定 (`tailMs`)。 */
 export const TAIL_MS = 100;
 
+/**
+ * 最長に当たってから、待ちを終えるまでの遅れの許し (ms)。観測は `POLL_MS` ごとに取るので、ふつうは
+ * 0.1〜0.2 秒の内に終わる。これを越えるのは、観測 1 つに時間がかかった時 (ページか機械が忙しい)。
+ */
+export const LATE_MS = 300;
+
+/**
+ * 待ちが延びたか。延びた再生は、撮った時より後の画面を撮っているので、ひとりでに変わるページでは、
+ * 崩れていなくても違って見える。静まって終えた待ちは、最長より短いので、延びた事にならない。
+ */
+export const isLate = (limits: SettleLimits, { waitedMs }: SettleResult): boolean =>
+  waitedMs > limits.maxMs + TAIL_MS + LATE_MS;
+
 /** 静まるか、最長に当たるまで、観測を取り続ける。終えたら、尾を置く。 */
 export const waitSettled = async (
   limits: SettleLimits,

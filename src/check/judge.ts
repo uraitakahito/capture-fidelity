@@ -7,15 +7,16 @@ import type { Comparison } from "../compare/pixels.js";
 
 /**
  * 判定の決まりの版。線の意味・訳の分け方・**線の既定の値** (`DEFAULT_THRESHOLDS`)・**再生の絵の撮り方**
- * (待ち方・動く所の拾い方) のどれかを変えたら上げる。同じ WACZ でも、結果が変わりうるため (この版と、
+ * (待ち方・動く所の拾い方)・再生を数える決まりのどれかを変えたら上げる。同じ WACZ でも、結果が変わりうるため (この版と、
  * ビューアの版の組が、結果を確かめ直すかを決める)。release の間に何度変えても、上げるのは 1 度でよい。
  *
  *   1  0.1.0
  *   2  待ちの数えから、ビューア自身の要求を外した (0.2.0)
  *   3  倍率が 1 でない取り込みも比べる (0.4.0)
  *   4  「違いあり」は、2 度再生して 2 度とも違った時だけ出す (0.5.0)
+ *   5  待ちが延びた再生を数えずに、し直す (0.6.0)
  */
-export const JUDGE_VERSION = 4;
+export const JUDGE_VERSION = 5;
 
 /** 判定の線。 */
 export interface Thresholds {
@@ -53,6 +54,7 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
  * - settle-unknown      撮った時の待ち方の記録が無い (同じ待ち方で再生できない)
  * - page-date-unreadable 撮った時刻を読めない (再生で開く時点を決められない)
  * - replay-failed       再生できなかった (枠が出ない・読み込みが終わらない など)
+ * - replay-late         再生の待ちが延びた回が多く、数えられる再生が足りない
  * - size-mismatch       2 枚の絵の大きさが違う
  * - too-little-compared 動く所を外すと、比べられる所が少なすぎる
  */
@@ -63,6 +65,7 @@ export type UndeterminedReason =
   | "settle-unknown"
   | "page-date-unreadable"
   | "replay-failed"
+  | "replay-late"
   | "size-mismatch"
   | "too-little-compared";
 
