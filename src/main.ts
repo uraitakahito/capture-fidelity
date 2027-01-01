@@ -313,7 +313,7 @@ const main = async (argv: readonly string[]): Promise<number> => {
     const lock = await makeLock(tag, systemDeps);
     await writeFile(LOCK_FILE, formatLock(lock));
     console.log(
-      `書いた: ${LOCK_FILE} (capture-player ${lock.tag}・${lock.commit.slice(0, 12)})。NOTICE.md の版を合わせること`,
+      `書いた: ${LOCK_FILE} (capture-player ${lock.tag}・${lock.commit.slice(0, 12)})。NOTICE.md のバージョンを合わせること`,
     );
     return 0;
   }

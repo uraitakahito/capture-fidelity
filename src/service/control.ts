@@ -2,7 +2,7 @@
  * 制御用の待ち受け。頼まれた WACZ を取って、確かめて、答える。
  *
  *   GET  /healthz     起きているか
- *   GET  /__version   自分の版・検収の版・繋いでいる Chromium の版
+ *   GET  /__version   自分のバージョン・検収のバージョン・繋いでいる Chromium のバージョン
  *   POST /checks      WACZ 1 本を確かめる。1 度に 1 件だけ (塞がっていれば 429)。token が要る
  *
  * 答えは 2 種類: 判定 (200。同じ・違いあり・判じられない) と、誤り (判定でない答え。下の表)。
@@ -11,7 +11,7 @@
  *   状態  訳の語                                   やり直して通りうるか
  *   400   bad-request・url-not-allowed             通らない
  *   401   unauthorized                             通らない (token が無い・違う)
- *   409   version-mismatch                         通らない (版を聞き直してから)
+ *   409   version-mismatch                         通らない (バージョンを聞き直してから)
  *   422   wacz-unreadable・wacz-too-large・
  *         wacz-redirected・wacz-not-found          通らない
  *   429   busy                                     通りうる (少し後に)

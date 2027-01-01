@@ -6,7 +6,7 @@
     "## root とは別の npm の project",
     "説明書の site (Astro + Starlight)。root (pnpm) の依存とは混ぜず、lock は package-lock.json。",
     "入れるのは `npm ci --prefix docs-site`、建てるのは root の `pnpm run site:build`。",
-    "依存の版と overrides は、web-fixtures の docs-site と同じ (lock もそこから写した)。",
+    "依存のバージョンと overrides は、web-fixtures の docs-site と同じ (lock もそこから写した)。",
     "",
     "## overrides",
     "上流が、勧告の出ている系列を指したままの物を、直った系列に上げる。",

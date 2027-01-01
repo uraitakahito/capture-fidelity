@@ -7,7 +7,7 @@ import type { DiffersReason, UndeterminedReason, Verdict } from "./judge.js";
 const UNDETERMINED: Record<UndeterminedReason, string> = {
   "no-picture": "撮った時の絵が無い",
   "picture-unreadable": "撮った時の絵を取り出せない",
-  "browser-mismatch": "撮った Chromium と版が違う",
+  "browser-mismatch": "撮った Chromium とバージョンが違う",
   "settle-unknown": "撮った時の待ち方の記録が無い",
   "page-date-unreadable": "撮った時刻を読めない",
   "replay-failed": "再生できなかった",

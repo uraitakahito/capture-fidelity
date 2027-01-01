@@ -98,7 +98,7 @@ describe("parseCheckRequest", () => {
 });
 
 describe("制御用の待ち受け", () => {
-  it("/healthz は起きている事だけを答え、/__version は版を答える", async () => {
+  it("/healthz は起きている事だけを答え、/__version はバージョンを答える", async () => {
     const origin = await start();
 
     const health = await fetch(`${origin}/healthz`);
@@ -195,7 +195,7 @@ describe("制御用の待ち受け", () => {
     expect(await response.json()).toEqual({ error: "bad-request" });
   });
 
-  it("頼む側が見た検収の版と違えば 409 で、自分の版を添える (WACZ は取りに行かない)", async () => {
+  it("頼む側が見た検収のバージョンと違えば 409 で、自分のバージョンを添える (WACZ は取りに行かない)", async () => {
     const origin = await start();
     const before = store.requests.length;
 

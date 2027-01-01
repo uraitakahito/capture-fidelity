@@ -38,7 +38,7 @@ export interface ServeOptions {
   viewerDir: string;
   /** ビューアの固定 (viewer.lock.json)。 */
   viewer: { tag: string; commit: string };
-  /** 自分の版 (package.json) と、build の時の tag・revision。 */
+  /** 自分のバージョン (package.json) と、build の時の tag・revision。 */
   build: { version: string; tag: string | undefined; revision: string | undefined };
   log: (line: string) => void;
   /** Chromium への繋ぎ方。試験が差し替える。 */
@@ -51,10 +51,10 @@ export interface Service {
   close: () => Promise<void>;
 }
 
-/** CDP の待ち受けの、版を答える URL (`--cdp` の終わりに `/` が付いていても、同じ URL になる)。 */
+/** CDP の待ち受けの、バージョンを答える URL (`--cdp` の終わりに `/` が付いていても、同じ URL になる)。 */
 export const versionUrl = (cdpUrl: string): string => new URL("/json/version", cdpUrl).href;
 
-/** CDP の待ち受けに聞いた、Chromium の版 (`Chrome/156.0.0.0`)。届かなければ undefined。 */
+/** CDP の待ち受けに聞いた、Chromium のバージョン (`Chrome/156.0.0.0`)。届かなければ undefined。 */
 export const chromiumProduct = async (cdpUrl: string): Promise<string | undefined> => {
   try {
     const response = await fetch(versionUrl(cdpUrl), { signal: AbortSignal.timeout(3_000) });

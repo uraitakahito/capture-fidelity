@@ -44,7 +44,7 @@ afterEach(async () => {
 
 const start = async (connect: Connect): Promise<string> => {
   service = await startService({
-    // 誰も待ち受けていない CDP (版は聞けない)
+    // 誰も待ち受けていない CDP (バージョンは聞けない)
     cdpUrl: "http://127.0.0.1:9",
     replay: { host: "127.0.0.1", port: 0 },
     replayListen: "127.0.0.1",
@@ -89,7 +89,7 @@ const fakeReplayer = (assertIsolated: () => Promise<void>) => {
 };
 
 describe("startService", () => {
-  it("/__version は、自分の版・検収の版・ビューア・線を答える (Chromium に届かなければ null)", async () => {
+  it("/__version は、自分のバージョン・検収のバージョン・ビューア・線を答える (Chromium に届かなければ null)", async () => {
     const origin = await start(() => Promise.reject(new Error("繋がない")));
 
     const body = (await (await fetch(`${origin}/__version`)).json()) as Record<string, unknown>;
@@ -217,7 +217,7 @@ describe("startService", () => {
     expect(asserted).toBe(1);
   });
 
-  it("--cdp の終わりに / が付いていても、版を聞く URL は同じ", () => {
+  it("--cdp の終わりに / が付いていても、バージョンを聞く URL は同じ", () => {
     expect(versionUrl("http://192.0.2.5:9222")).toBe("http://192.0.2.5:9222/json/version");
     expect(versionUrl("http://192.0.2.5:9222/")).toBe("http://192.0.2.5:9222/json/version");
   });

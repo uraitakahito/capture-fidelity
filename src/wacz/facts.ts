@@ -35,11 +35,11 @@ export interface Settle {
 }
 
 export interface CaptureFacts {
-  /** BrowserHive の版 (`35.7.0`)。 */
+  /** BrowserHive のバージョン (`35.7.0`)。 */
   build: string | undefined;
   /**
    * 撮った Chromium (`Chrome/156.0.8078.79`)。読めない時は undefined ——
-   * 判じる側は、版が違う時と同じに「判じられない」にする (同じ版で撮ったとは言えないため)。
+   * 判じる側は、バージョンが違う時と同じに「判じられない」にする (同じバージョンで撮ったとは言えないため)。
    */
   browser: string | undefined;
   /** 撮ったページ。再生で開くのは、この URL と時刻。 */
@@ -47,7 +47,7 @@ export interface CaptureFacts {
   viewport: { width: number; height: number };
   /** 撮った倍率。1 つ以上。 */
   devicePixelRatios: number[];
-  /** 待ち方の記録。古い版の WACZ には無い。 */
+  /** 待ち方の記録。古いバージョンの WACZ には無い。 */
   settle: Settle | undefined;
   /** 絵の時点ごとの項目。欄が無ければ空。 */
   screenshots: ScreenshotEntry[];

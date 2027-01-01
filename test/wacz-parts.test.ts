@@ -23,7 +23,7 @@ describe("parseWarcRecord", () => {
     expect(Buffer.from(record.body).toString("utf8")).toMatch(/<p>ok<\/p>$/);
   });
 
-  it("WARC の版の行で始まらなければ断る", () => {
+  it("WARC のバージョンの行で始まらなければ断る", () => {
     expect(() => parseWarcRecord(Buffer.from("HTTP/1.1 200 OK\r\n\r\n"))).toThrow(WarcError);
   });
 
@@ -118,7 +118,7 @@ describe("timestampOf", () => {
 });
 
 describe("readCaptureFacts", () => {
-  it("ページ・窓・倍率・版・待ち方・絵の項目を読む", () => {
+  it("ページ・窓・倍率・バージョン・待ち方・絵の項目を読む", () => {
     expect(readCaptureFacts(datapackage())).toEqual({
       build: "35.7.0",
       browser: "Chrome/156.0.8078.79",
