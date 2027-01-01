@@ -59,6 +59,18 @@ const pictureCell = (title: string, path: string | undefined): string =>
     ? `<figure><figcaption>${title}</figcaption><p class="none">無し</p></figure>`
     : `<figure><figcaption>${title}</figcaption><a href="${escapeHtml(path)}"><img loading="lazy" src="${escapeHtml(path)}" alt="${title}"></a></figure>`;
 
+/** 2 度再生した時だけ、回ごとの判定を 1 行にする。1 度なら空。 */
+export const attemptsLine = ({ attempts = [] }: CheckReport): string =>
+  attempts.length < 2
+    ? ""
+    : `再生 ${String(attempts.length)} 度: ${attempts
+        .map(
+          ({ verdict, differentRatio }) =>
+            verdictLabel(verdict) +
+            (differentRatio === undefined ? "" : ` ${percent(differentRatio)}`),
+        )
+        .join(" → ")}`;
+
 const entrySection = (entry: ReportEntry): string => {
   const { report } = entry;
   const failed = report.replay?.requests.failed ?? [];
@@ -71,6 +83,7 @@ const entrySection = (entry: ReportEntry): string => {
     report.replay === undefined
       ? "再生していない"
       : `再生の待ち: ${report.replay.settle.endedBy}（${String(report.replay.settle.waitedMs)} ms）・撮った時: ${report.replay.capturedEndedBy}`,
+    attemptsLine(report),
     report.replay === undefined
       ? ""
       : `動く所 ${String(report.replay.moving.length)}・誤りで返った要求 ${String(failed.length)}（記録が在るのに返せなかった物 ${String(lost)}）・外へ出そうとした要求 ${String(report.replay.outside.length)}`,

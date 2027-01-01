@@ -28,6 +28,21 @@ Once a page has been replayed and the two screenshots compared:
 3. Otherwise, if more than `--max-different` of the compared pixels differ, the result is Differs.
 4. Otherwise the result is Same.
 
+## Differs takes two replays
+
+When a replay comes out as Differs, the page is replayed once more:
+
+- If the second replay is not Differs, its result is the answer: Same, or Undetermined (also when
+  the second replay failed).
+- If both are Differs, the answer is the one with fewer differing pixels. A page the viewer could
+  not find counts as the larger difference.
+
+A page that changes its pictures by itself can show the next picture when the replay takes a
+little longer, and then differs without being broken. Two replays make that rarer, but do not rule
+it out. In return, a page that breaks only now and then is less likely to be reported as Differs;
+the result of each replay is kept in `attempts`, in `report.json` and in
+[the service's answer](/service/).
+
 ## Where the defaults come from
 
 The defaults were set on 33 captures labelled by eye and then counted on 29 others. Of those 29:

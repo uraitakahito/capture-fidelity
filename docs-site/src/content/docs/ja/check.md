@@ -37,7 +37,7 @@ node dist/main.js check a.wacz b.wacz --cdp http://127.0.0.1:9222 --replay 192.0
 - **`out/index.html`**。流した全部の報告です。
 - **WACZ ごとの `report.json` と、絵 3 枚**。撮った時の絵・再生の絵・2 枚の違いの絵です。
 
-`report.json` の結果は、`same`・`differs`・`undetermined` のどれかです。それぞれの意味は、[概要](/)のページに在ります。
+`report.json` の結果は、`same`・`differs`・`undetermined` のどれかです。それぞれの意味は、[概要](/)のページに在ります。`attempts` には、再生した回ごとの結果が載ります。「違いあり」になったページは、[2 度再生します](/thresholds/#違いありは2-度の再生で決める)。
 
 ## 終わりの値
 

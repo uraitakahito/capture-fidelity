@@ -31,9 +31,10 @@ The result is one of:
 A WACZ with no screenshot from capture time, a different Chromium version, or no record of how the
 capture waited is not replayed at all.
 
-A result describes one replay. The viewer does not show every page the same way each time: a page
-that loads parts with a synchronous XMLHttpRequest, for example, may show them on one visit and
-not on the next, and the result follows what was shown.
+A result describes what one replay showed, or two when the first one Differs: only a page that
+Differs both times is reported as Differs. The viewer does not show every page the same way each
+time: a page that loads parts with a synchronous XMLHttpRequest, for example, may show them on one
+visit and not on the next, and the result follows what was shown.
 
 ## Running a fidelity check
 
@@ -105,11 +106,12 @@ URL); the service never logs it and never returns it.
 | `GET /__version` | Its own version, the fidelity version (viewer tag and judge version), the thresholds, and the Chromium it can reach (or `null`). |
 | `POST /checks`   | Checks one WACZ. One at a time.                                                                                                  |
 
-`POST /checks` needs the header `authorization: Bearer <FIDELITY_TOKEN>`. It takes `{"waczUrl": "…", "attemptId": "…", "version": {"viewer": "v0.15.0", "judge": 3}}`.
+`POST /checks` needs the header `authorization: Bearer <FIDELITY_TOKEN>`. It takes `{"waczUrl": "…", "attemptId": "…", "version": {"viewer": "v0.15.0", "judge": 4}}`.
 `version` is what the caller read from `/__version`; if it no longer matches, the request is
 refused, so a result is never recorded under the wrong version.
 
-A result comes back as `200` with the verdict, the numbers, the requests that failed in the
+A result comes back as `200` with the verdict, the numbers, the result of each replay
+(`attempts`; a page that Differs is replayed twice), the requests that failed in the
 replay (URLs without their query), where the screenshot from capture time lies in the WACZ
 (offset and length), and the pictures the verdict needs as base64 WebP (`replayed`, and `diff`
 unless the verdict is Same; none at all when there was no screenshot to compare with).

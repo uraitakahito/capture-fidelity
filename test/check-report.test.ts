@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { CheckReport } from "../src/check/check.js";
 import { JUDGE_VERSION, type Verdict } from "../src/check/judge.js";
-import { numbersLine, renderHtml, uniqueName, verdictLabel } from "../src/check/report.js";
+import {
+  attemptsLine,
+  numbersLine,
+  renderHtml,
+  uniqueName,
+  verdictLabel,
+} from "../src/check/report.js";
 
 const report = (verdict: Verdict, overrides: Partial<CheckReport> = {}): CheckReport => ({
   judgeVersion: JUDGE_VERSION,
@@ -54,6 +60,26 @@ describe("numbersLine", () => {
 
   it("比べていなければ空", () => {
     expect(numbersLine(report({ verdict: "undetermined", reason: "no-picture" }))).toBe("");
+  });
+});
+
+describe("attemptsLine", () => {
+  const first = {
+    verdict: { verdict: "differs", reason: "pixels" } as const,
+    differentRatio: 0.35,
+  };
+
+  it("2 度再生した時は、回ごとの判定を並べる", () => {
+    expect(
+      attemptsLine(
+        report({ verdict: "same" }, { attempts: [first, { verdict: { verdict: "same" } }] }),
+      ),
+    ).toBe("再生 2 度: 違いあり（絵が違う） 35.000% → 同じ");
+  });
+
+  it("1 度なら空", () => {
+    expect(attemptsLine(report(first.verdict, { attempts: [first] }))).toBe("");
+    expect(attemptsLine(report({ verdict: "undetermined", reason: "no-picture" }))).toBe("");
   });
 });
 

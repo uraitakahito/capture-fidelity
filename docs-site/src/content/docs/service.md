@@ -67,7 +67,7 @@ content-type: application/json
 ```
 
 ```json
-{ "waczUrl": "…", "attemptId": "…", "version": { "viewer": "v0.15.0", "judge": 3 } }
+{ "waczUrl": "…", "attemptId": "…", "version": { "viewer": "v0.15.0", "judge": 4 } }
 ```
 
 `version` is what the caller read from `/__version`; if it no longer matches, the request is
@@ -83,6 +83,8 @@ A result comes back as `200` with:
 
 - the verdict (Same, Differs or Undetermined),
 - the numbers,
+- `attempts`, the result of each replay (a page that Differs is
+  [replayed twice](/thresholds/#differs-takes-two-replays)),
 - the requests that failed in the replay (URLs without their query),
 - where the screenshot from capture time lies in the WACZ (offset and length),
 - the pictures the verdict needs, as base64 WebP: `replayed`, and `diff` unless the verdict is

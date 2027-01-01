@@ -30,9 +30,10 @@ For a WACZ written by BrowserHive (the part of Web Capture that captures pages),
 
 Where the lines between the three are drawn is on the [Thresholds](/thresholds/) page.
 
-A result describes one replay. The viewer does not show every page the same way each time: a page
-that loads parts with a synchronous XMLHttpRequest, for example, may show them on one visit and
-not on the next, and the result follows what was shown.
+A result describes what one replay showed, or two when the first one Differs
+([why](/thresholds/#differs-takes-two-replays)). The viewer does not show every page the same way
+each time: a page that loads parts with a synchronous XMLHttpRequest, for example, may show them on
+one visit and not on the next, and the result follows what was shown.
 
 ## What is not compared
 

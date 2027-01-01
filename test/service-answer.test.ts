@@ -28,6 +28,10 @@ const replayWith = (
   requests: { total: 10, failed },
   outside: ["https://other.example/a?key=1", "https://other.example/a?key=2"],
 });
+const ATTEMPTS = [0.35, 0.05].map((differentRatio) => ({
+  verdict: { verdict: "differs" as const, reason: "pixels" as const },
+  differentRatio,
+}));
 const WEBP = new Uint8Array([1, 2, 3]);
 
 describe("stripQuery", () => {
@@ -52,6 +56,7 @@ describe("toAnswer", () => {
           { status: 404, url: "https://site.example/a.css?v=1&token=x", recordedStatus: undefined },
         ]),
         numbers: NUMBERS,
+        attempts: ATTEMPTS,
       },
       pictures: { captured: WEBP, replayed: WEBP, diff: WEBP },
       captured: { recordId: "urn:uuid:1", bytes: 3, waczOffset: 100, waczLength: 50 },
@@ -65,6 +70,7 @@ describe("toAnswer", () => {
       verdict: { verdict: "differs", reason: "pixels" },
       page: { url: "https://site.example/page" },
       numbers: { different: 5 },
+      attempts: ATTEMPTS,
       capturedPicture: { recordId: "urn:uuid:1", waczOffset: 100, waczLength: 50 },
       pictures: { replayed: "AQID", diff: "AQID" },
       elapsedMs: 1234,
