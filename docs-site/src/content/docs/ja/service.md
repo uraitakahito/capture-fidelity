@@ -40,11 +40,11 @@ node dist/main.js serve --cdp http://127.0.0.1:9222 --replay 192.0.2.1:18513 \
 
 制御用の待ち受けは、3 つの頼みに答えます。
 
-| 頼み             | 答え                                                                                                                    |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `GET /healthz`   | `{"status":"ok"}`                                                                                                       |
-| `GET /__version` | 自分の版・再生の確かめの版（ビューアの tag と、判定の決まりの版）・判定の線・届く Chromium（届かなければ `null`）です。 |
-| `POST /checks`   | WACZ 1 本を確かめます。1 度に 1 件だけです。                                                                            |
+| 頼み             | 答え                                                                                                                                            |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /healthz`   | `{"status":"ok"}`                                                                                                                               |
+| `GET /__version` | 自分のバージョン・再生の確かめのバージョン（ビューアの tag と、判定の決まりのバージョン）・判定の線・届く Chromium（届かなければ `null`）です。 |
+| `POST /checks`   | WACZ 1 本を確かめます。1 度に 1 件だけです。                                                                                                    |
 
 ## `POST /checks`
 
@@ -60,9 +60,9 @@ content-type: application/json
 { "waczUrl": "…", "attemptId": "…", "version": { "viewer": "v0.15.0", "judge": 5 } }
 ```
 
-`version` は、頼む側が `/__version` から読んだ値です。今の値と合わなければ、頼みを断ります。結果が、違う版の物として記録される事を防ぎます。
+`version` は、頼む側が `/__version` から読んだ値です。今の値と合わなければ、頼みを断ります。結果が、違うバージョンの物として記録される事を防ぎます。
 
-token は、頼む側でない所から来た頼みを断ります。再生するページは制御用の待ち受けに届きませんが、サービスと同じ network に居る物は届くためです。`GET /healthz` と `GET /__version` は token 無しで答えるので、その network に居る物は、版を読めます。
+token は、頼む側でない所から来た頼みを断ります。再生するページは制御用の待ち受けに届きませんが、サービスと同じ network に居る物は届くためです。`GET /healthz` と `GET /__version` は token 無しで答えるので、その network に居る物は、バージョンを読めます。
 
 ### 答え
 
@@ -94,16 +94,16 @@ token は、頼む側でない所から来た頼みを断ります。再生す�
 
 ## `GET /__version`
 
-答えには、サービス自身の版・再生の確かめの版・判定の線・届く Chromium（届かなければ `null`）が載ります。
+答えには、サービス自身のバージョン・再生の確かめのバージョン・判定の線・届く Chromium（届かなければ `null`）が載ります。
 
-再生の確かめの版は、ビューアの tag と、判定の決まりの版の組です。頼む側は、ここで読んだ値を、`POST /checks` のたびに送り返します。サービスは、いつも既定の[判定の線](/thresholds/)を使います。既定の線は、判定の決まりの版の一部です。
+再生の確かめのバージョンは、ビューアの tag と、判定の決まりのバージョンの組です。頼む側は、ここで読んだ値を、`POST /checks` のたびに送り返します。サービスは、いつも既定の[判定の線](/thresholds/)を使います。既定の線は、判定の決まりのバージョンの一部です。
 
 ## container の image
 
 repository の `Dockerfile` が、サービスの image を作ります。image が動かす命令は `node dist/main.js` で、何も渡さなければ `serve` を動かします。
 
 - **ビューアが入っています。** capture-player のビューア（AGPL-3.0-or-later）を、build の時に capture-player の release から取り、`viewer.lock.json` と照らします。ビューアのライセンスの文と、source の在り処を書いた file と、repository の `NOTICE.md` も入っています。
-- **絵の部品の license を持ちます。** 絵の部品が読み込む、組み上げ済みの libvips は LGPL-3.0-or-later です。image は、その中身と版の一覧と、LGPL-3.0・GPL-3.0 の本文（`licenses/`）を持ちます。source の在り処は `NOTICE.md` に在ります。どれかが欠けると、build が落ちます。
+- **絵の部品の license を持ちます。** 絵の部品が読み込む、組み上げ済みの libvips は LGPL-3.0-or-later です。image は、その中身とバージョンの一覧と、LGPL-3.0・GPL-3.0 の本文（`licenses/`）を持ちます。source の在り処は `NOTICE.md` に在ります。どれかが欠けると、build が落ちます。
 - **Chromium は入っていません。** サービスは、別の container で動く、外へ出られない形の Chromium に繋ぎます。
 - **build の引数。** `GIT_TAG` と `GIT_REV` は、`GET /__version` が `tag` と `revision` として答える値です。
 - **待ち受け。** container の中では、2 つの待ち受けとも、どの interface でも待ち受けます（`FIDELITY_CONTROL=0.0.0.0:18500`・`FIDELITY_REPLAY_LISTEN=0.0.0.0`）。誰が届くかは、port の出し方で決まります。
@@ -146,4 +146,4 @@ scripts/stack.sh down
 
 `FIDELITY_STORE_NETWORK` を渡すと、サービスは口を 2 つ持ち、その network に居る物から制御用の待ち受けに届きます。それを断るのが token です。再生用の待ち受けは、host だけに届く側の住所にしか置きません。サービスは packet を中継しないので、Chromium の出口にはなりません。
 
-Chromium を外へ出さない物は、起動の旗と管理の policy（どちらも `node dist/main.js chromium …` が出すので、先に `pnpm run build` を流します）・host だけに届く network・DNS（Domain Name System）の resolver を渡さない事です。Chromium の image は、取り込みに使った物と同じ物を使います。Chromium の版が違うと、再生の確かめは「判じられない」になります。それぞれの説明は、[外へ出られない形](/isolation/)のページに在ります。
+Chromium を外へ出さない物は、起動の旗と管理の policy（どちらも `node dist/main.js chromium …` が出すので、先に `pnpm run build` を流します）・host だけに届く network・DNS（Domain Name System）の resolver を渡さない事です。Chromium の image は、取り込みに使った物と同じ物を使います。Chromium のバージョンが違うと、再生の確かめは「判じられない」になります。それぞれの説明は、[外へ出られない形](/isolation/)のページに在ります。

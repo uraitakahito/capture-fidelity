@@ -120,7 +120,7 @@ describe("stagePicture", () => {
     expect(openWacz(wacz).stagePicture("after-capture-scripts")).toEqual({ kind: "none" });
   });
 
-  it("絵の欄ごと無ければ none (絵を撮らない版の WACZ)", () => {
+  it("絵の欄ごと無ければ none (絵を撮らないバージョンの WACZ)", () => {
     const rest = captureWithout("screenshots");
 
     expect(afterLoad(makeWacz({ datapackage: datapackage(rest) }))).toEqual({ kind: "none" });

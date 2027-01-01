@@ -6,9 +6,9 @@
 import type { Comparison } from "../compare/pixels.js";
 
 /**
- * 判定の決まりの版。線の意味・訳の分け方・**線の既定の値** (`DEFAULT_THRESHOLDS`)・**再生の絵の撮り方**
- * (待ち方・動く所の拾い方)・再生を数える決まりのどれかを変えたら上げる。同じ WACZ でも、結果が変わりうるため (この版と、
- * ビューアの版の組が、結果を確かめ直すかを決める)。release の間に何度変えても、上げるのは 1 度でよい。
+ * 判定の決まりのバージョン。線の意味・訳の分け方・**線の既定の値** (`DEFAULT_THRESHOLDS`)・**再生の絵の撮り方**
+ * (待ち方・動く所の拾い方)・再生を数える決まりのどれかを変えたら上げる。同じ WACZ でも、結果が変わりうるため (このバージョンと、
+ * ビューアのバージョンの組が、結果を確かめ直すかを決める)。release の間に何度変えても、上げるのは 1 度でよい。
  *
  *   1  0.1.0
  *   2  待ちの数えから、ビューア自身の要求を外した (0.2.0)
@@ -50,7 +50,7 @@ export const DEFAULT_THRESHOLDS: Thresholds = {
  * 判じられない訳。
  * - no-picture          撮った時の絵が無い (BrowserHive が残さなかった)
  * - picture-unreadable  絵の項目は在るが、絵を取り出せない
- * - browser-mismatch    撮った Chromium と、再生する Chromium の版が違う (か、撮った版が読めない)
+ * - browser-mismatch    撮った Chromium と、再生する Chromium のバージョンが違う (か、撮ったバージョンが読めない)
  * - settle-unknown      撮った時の待ち方の記録が無い (同じ待ち方で再生できない)
  * - page-date-unreadable 撮った時刻を読めない (再生で開く時点を決められない)
  * - replay-failed       再生できなかった (枠が出ない・読み込みが終わらない など)

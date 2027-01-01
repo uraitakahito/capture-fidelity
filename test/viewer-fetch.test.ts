@@ -42,7 +42,7 @@ describe("fetchViewer", () => {
 
   it("前に置いた物は、新しい物に替わる", async () => {
     await leaveOldViewer();
-    await writeFile(join(out, "leftover.js"), "前の版にだけ在った file");
+    await writeFile(join(out, "leftover.js"), "前のバージョンにだけ在った file");
     const { archive, lock } = await makeBundle();
 
     await fetchViewer(lock, out, fakeRelease(archive));
@@ -184,14 +184,14 @@ describe("fetchViewer", () => {
     expect(await readFile(join(work, left[0]!, "ui.js"), "utf8")).toBe("console.log('old');");
   });
 
-  it("__version の版が tag と違えば止まる", async () => {
+  it("__version のバージョンが tag と違えば止まる", async () => {
     const files = contents({
       __version: JSON.stringify({ version: "v0.0.1", revision: COMMIT.slice(0, 7) }),
     });
     const { archive, lock } = await makeBundle(files);
 
     await expect(fetchViewer(lock, out, fakeRelease(archive))).rejects.toThrow(
-      /__version の版が 'v0\.0\.1'/,
+      /__version のバージョンが 'v0\.0\.1'/,
     );
   });
 

@@ -3,7 +3,7 @@ title: 開発
 description: 検査・本物の Chromium に当てる試験・ビューアの固定の替え方・この site の build・release の手順です。
 ---
 
-Node 26 と pnpm（版は `package.json` に在ります）を使います。
+Node 26 と pnpm（バージョンは `package.json` に在ります）を使います。
 
 ```sh
 pnpm install
@@ -15,7 +15,7 @@ pnpm run viewer:fetch   # 固定した capture-player のビューアを viewer/
 
 ビューアは、repository に入っていません。`pnpm run viewer:fetch` が、[capture-player](https://github.com/uraitakahito/capture-player) の release から `viewer/`（git は無視します）に取ります。`viewer.lock.json` と合わない物は、断ります。
 
-ビューアは、`viewer.lock.json` が tag・commit・SHA-256 で固定しています。固定を替える時は、`pnpm run viewer:update -- vX.Y.Z` を流し、[NOTICE.md](https://github.com/uraitakahito/capture-fidelity/blob/main/NOTICE.md) の版も合わせます。
+ビューアは、`viewer.lock.json` が tag・commit・SHA-256 で固定しています。固定を替える時は、`pnpm run viewer:update -- vX.Y.Z` を流し、[NOTICE.md](https://github.com/uraitakahito/capture-fidelity/blob/main/NOTICE.md) のバージョンも合わせます。
 
 ## 本物の Chromium に当てる試験
 
@@ -51,10 +51,10 @@ pnpm run site:check        # 建ててから、2 つの言語のページと lin
 
 ## release
 
-版は、`package.json` の `version` です。tag は、その版の頭に `v` を付けた物です。
+バージョンは、`package.json` の `version` です。tag は、そのバージョンの頭に `v` を付けた物です。
 
 1. pull request で、`package.json` の `version` を `X.Y.Z` にします（release の最後の変更と一緒でも、それだけでも構いません）。
-2. merge の後に、`main` の版を確かめます（`node -p "require('./package.json').version"`）。その後、merge の commit に注釈つきの tag を打って、push します: `git tag -a vX.Y.Z -m "vX.Y.Z — summary"`
+2. merge の後に、`main` のバージョンを確かめます（`node -p "require('./package.json').version"`）。その後、merge の commit に注釈つきの tag を打って、push します: `git tag -a vX.Y.Z -m "vX.Y.Z — summary"`
 3. `Release` の workflow が、tag が `package.json` と合う事と、注釈つきである事を見て、`pnpm run check` を流し、tag の message から GitHub の release を作ります。`docs` の workflow が、同じ tag から、この site を公開します。
 
-push した tag は、動かしません。release を直す時は、次の版を出します。
+push した tag は、動かしません。release を直す時は、次のバージョンを出します。

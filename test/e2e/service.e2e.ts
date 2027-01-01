@@ -90,7 +90,7 @@ describe("サービス (外へ出られない形の Chromium)", () => {
     await service.close();
   });
 
-  it("/__version は、繋いでいる Chromium の版を答える", async () => {
+  it("/__version は、繋いでいる Chromium のバージョンを答える", async () => {
     const body = (await (await fetch(`${origin}/__version`)).json()) as Record<string, unknown>;
 
     expect(body).toMatchObject({ name: "capture-fidelity", fidelity: version });

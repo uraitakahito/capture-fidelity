@@ -4,7 +4,7 @@
  * 取った物が「capture-player のその tag の build」だと言えない時は、何も置かずに止まる:
  * - 束の sha256 が、lock の値と違う
  * - 束の中の file が、ふつうの file でない・sha256 が lock の値と違う
- * - `__version` の版が tag と違う・revision が tag の commit の頭と違う (7 字より短い revision も断る)
+ * - `__version` のバージョンが tag と違う・revision が tag の commit の頭と違う (7 字より短い revision も断る)
  *
  * 置く時は、隣に新しい一式を揃えてから folder ごと入れ替える。途中で落ちても、前に置いた物はそのまま残る。
  *
@@ -86,7 +86,9 @@ const readExtracted = async (dir: string): Promise<Record<ViewerFile, Uint8Array
 
 const checkVersion = (version: VersionFile, tag: string, commit: string): void => {
   if (version.version !== tag) {
-    throw new ViewerRefused(`束の __version の版が '${version.version}' で、tag ${tag} と違う`);
+    throw new ViewerRefused(
+      `束の __version のバージョンが '${version.version}' で、tag ${tag} と違う`,
+    );
   }
   if (version.revision.length < MIN_REVISION || !commit.startsWith(version.revision)) {
     throw new ViewerRefused(

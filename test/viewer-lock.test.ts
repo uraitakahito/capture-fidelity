@@ -34,7 +34,7 @@ describe("parseLock", () => {
     expect(Object.keys(lock.files).sort()).toEqual([...VIEWER_FILES].sort());
   });
 
-  it("NOTICE.md の版は、viewer.lock.json の tag と同じ", async () => {
+  it("NOTICE.md のバージョンは、viewer.lock.json の tag と同じ", async () => {
     const lock = parseLock(await readFile("viewer.lock.json", "utf8"));
     const notice = await readFile("NOTICE.md", "utf8");
 

@@ -26,7 +26,7 @@ describe("verdictLabel", () => {
       "判じられない（動く所が広い）",
     );
     expect(verdictLabel({ verdict: "undetermined", reason: "browser-mismatch" })).toBe(
-      "判じられない（撮った Chromium と版が違う）",
+      "判じられない（撮った Chromium とバージョンが違う）",
     );
   });
 

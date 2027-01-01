@@ -274,7 +274,7 @@ describe("checkWacz", () => {
     expect(replayer.calls).toHaveLength(0);
   });
 
-  it("撮った Chromium と再生する Chromium の版が違えば、再生せずに「判じられない」", async () => {
+  it("撮った Chromium と再生する Chromium のバージョンが違えば、再生せずに「判じられない」", async () => {
     const white = await picture(WHITE);
     const replayer = replayerOf(shown(white), "Chrome/157.0.0.0");
 
@@ -287,7 +287,7 @@ describe("checkWacz", () => {
     expect(result.pictures).toEqual({ captured: white });
   });
 
-  it("撮った Chromium の版が読めなければ、再生せずに「判じられない」", async () => {
+  it("撮った Chromium のバージョンが読めなければ、再生せずに「判じられない」", async () => {
     const white = await picture(WHITE);
     const replayer = replayerOf(shown(white));
 

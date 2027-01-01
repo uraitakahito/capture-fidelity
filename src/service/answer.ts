@@ -9,11 +9,11 @@ import type { Thresholds, Verdict } from "../check/judge.js";
 import type { MovingRegion } from "../replay/replayer.js";
 import type { SettleResult } from "../replay/settle.js";
 
-/** 検収の版。この組が変わると、頼む側は確かめ直す。 */
+/** 検収のバージョン。この組が変わると、頼む側は確かめ直す。 */
 export interface FidelityVersion {
   /** ビューア (capture-player) の tag。 */
   viewer: string;
-  /** 判定の決まりの版。 */
+  /** 判定の決まりのバージョン。 */
   judge: number;
 }
 
