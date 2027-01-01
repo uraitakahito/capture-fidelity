@@ -50,8 +50,9 @@ shows the next one. A replay whose wait ended more than 0.3 seconds late is not 
 showed, and the page is replayed again.
 
 At most four replays are made, counting the late ones. If they do not settle the result, it is
-Undetermined, with the reason `replay-late`. That can also happen to a page that is broken: look at
-`attempts`, where the replays that were not counted have `late` set to `true`.
+Undetermined, with the reason `replay-late`. That can also happen to a page that is broken, or that
+the viewer could not find: look at `attempts`, where the replays that were not counted have `late`
+set to `true`.
 
 ## Where the defaults come from
 
