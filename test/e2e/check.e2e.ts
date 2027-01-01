@@ -70,10 +70,18 @@ describe("動かないページ", () => {
   it("CSS の記録を抜いた WACZ は「違いあり」", async () => {
     const css = `${PAGES}/static/style.css`;
     const wacz = dropRecords(await fixture("static"), [css]);
+    const counting = countingReplays();
 
-    const result = await checkWacz(wacz, replayer, STRICT);
+    const result = await checkWacz(wacz, counting.replayer, STRICT);
 
     expect(result.report.verdict).toEqual({ verdict: "differs", reason: "pixels" });
+    // 「違いあり」は、2 度再生して決める。動かないページなので、2 度とも同じだけ違う
+    expect(counting.count()).toBe(2);
+    const ratios = result.report.attempts?.map((attempt) => attempt.differentRatio);
+    expect(ratios).toEqual([
+      result.report.numbers?.differentRatio,
+      result.report.numbers?.differentRatio,
+    ]);
     // ページそのものは開けている (違いは、抜いた記録から来ている)
     expect(result.report.replay?.notFound).toBe(false);
     expect(result.report.replay?.requests.failed).toContainEqual({

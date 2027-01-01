@@ -4,7 +4,7 @@
  * 外へ出す答えなので、URL から query と fragment を落とす (query には、利用者の名乗りや鍵が入りうる)。
  * 絵は base64 で入れる。頼む側が、受けて保管庫に置く。
  */
-import type { CapturedPictureLocation, CheckResult, Numbers } from "../check/check.js";
+import type { Attempt, CapturedPictureLocation, CheckResult, Numbers } from "../check/check.js";
 import type { Thresholds, Verdict } from "../check/judge.js";
 import type { MovingRegion } from "../replay/replayer.js";
 import type { SettleResult } from "../replay/settle.js";
@@ -29,6 +29,8 @@ export interface CheckAnswer {
   page: { url: string; date: string };
   browser: { captured: string | undefined; replayed: string };
   numbers?: Numbers;
+  /** 再生した順の、回ごとの結果。再生しなかった時は無い。 */
+  attempts?: Attempt[];
   replay?: {
     settle: SettleResult;
     capturedEndedBy: "quiet" | "deadline";
@@ -79,6 +81,7 @@ export const toAnswer = (
     elapsedMs: context.elapsedMs,
   };
   if (report.numbers !== undefined) answer.numbers = report.numbers;
+  if (report.attempts !== undefined) answer.attempts = report.attempts;
   if (report.replay !== undefined) {
     const { requests, outside, ...rest } = report.replay;
     answer.replay = {

@@ -3,6 +3,9 @@
  *
  * 再生するのは、比べられると分かった時だけ: 撮った時の絵が無い・撮った Chromium の版が違う・
  * 待ち方の記録が無い WACZ は、再生せずに「判じられない」にする (再生しても、比べる相手が無い)。
+ *
+ * 「違いあり」は、2 度とも違った時だけ出す。写真がひとりでに切り替わるページは、再生の待ちが少し延びると、
+ * 次の写真を撮ってしまい、崩れていなくても違って見える。1 度目が違った時だけ、もう 1 度再生する。
  */
 import { decodeImage, encodeLosslessWebp, ImageError } from "../compare/image.js";
 import { type Comparison, comparePixels, type Pixels, SizeMismatch } from "../compare/pixels.js";
@@ -51,6 +54,16 @@ export interface Numbers {
   rows: Comparison["rows"];
 }
 
+/** 再生 1 度ぶんの、判定と数。 */
+export interface Attempt {
+  verdict: Verdict;
+  /** 2 枚を比べられた時だけ在る。 */
+  comparedRatio?: number;
+  differentRatio?: number;
+  /** 再生できた時だけ在る。 */
+  settle?: SettleResult;
+}
+
 export interface CheckReport {
   judgeVersion: number;
   thresholds: Thresholds;
@@ -71,6 +84,11 @@ export interface CheckReport {
   };
   /** 2 枚を比べられた時だけ在る。 */
   numbers?: Numbers;
+  /**
+   * 再生した順の、回ごとの結果 (1 つか 2 つ)。再生しなかった時は無い。上の判定・数・再生の事は、
+   * この内の 1 つの物 (`chosen` で選ぶ)。
+   */
+  attempts?: Attempt[];
 }
 
 /** 撮った時の絵が、WACZ のどこに在るか。 */
@@ -100,6 +118,36 @@ const canonical = (url: string): string => {
     return url;
   }
 };
+
+/**
+ * 違いの大きさ。2 度とも違った時に、どちらを見せるかを決める。「記録に無い」の表示は、絵を比べていない
+ * (ページそのものが出ていない) ので、いちばん大きい違いとして扱う。
+ */
+const differenceOf = (result: CheckResult): number =>
+  result.report.numbers?.differentRatio ?? Number.POSITIVE_INFINITY;
+
+/**
+ * 「違いあり」だった 1 度目と、もう 1 度再生した 2 度目から、答えにする方を選ぶ。2 度目が違わなければ
+ * (「同じ」か「判じられない」) 2 度目。2 度とも違えば、違いの小さい方 (並べば 1 度目)。
+ */
+const chosen = (first: CheckResult, second: CheckResult): CheckResult =>
+  second.report.verdict.verdict === "differs" && differenceOf(first) <= differenceOf(second)
+    ? first
+    : second;
+
+const attemptOf = ({ report }: CheckResult): Attempt => ({
+  verdict: report.verdict,
+  ...(report.numbers !== undefined && {
+    comparedRatio: report.numbers.comparedRatio,
+    differentRatio: report.numbers.differentRatio,
+  }),
+  ...(report.replay !== undefined && { settle: report.replay.settle }),
+});
+
+const withAttempts = (result: CheckResult, attempts: readonly CheckResult[]): CheckResult => ({
+  ...result,
+  report: { ...result.report, attempts: attempts.map(attemptOf) },
+});
 
 export const checkWacz = async (
   bytes: Uint8Array,
@@ -167,21 +215,6 @@ export const checkWacz = async (
     );
   }
 
-  let replayed: ReplayResult;
-  try {
-    replayed = await replayer.replay({
-      wacz: bytes,
-      pageUrl: facts.page.url,
-      timestamp,
-      viewport: facts.viewport,
-      devicePixelRatio,
-      limits: facts.settle,
-    });
-  } catch (error) {
-    if (!(error instanceof ReplayError)) throw error;
-    return stop(undetermined("replay-failed", error.problem), picture.webp);
-  }
-
   const recorded = new Map<string, number>();
   for (const line of wacz.index) {
     const status = Number(line.status);
@@ -191,67 +224,95 @@ export const checkWacz = async (
       recorded.set(url, status);
     }
   }
-  const replay = {
-    settle: replayed.settle,
-    capturedEndedBy: facts.settle.endedBy,
-    moving: replayed.moving,
-    notFound: replayed.notFound,
-    requests: {
-      total: replayed.requests.total,
-      failed: replayed.requests.failed.map((item) => ({
-        ...item,
-        recordedStatus: recorded.get(canonical(item.url)),
-      })),
-    },
-    outside: replayed.outside,
-  };
-  const pictures = { captured: picture.webp, replayed: replayed.webp };
-  // 「記録に無い」の表示は、絵を見るまでもなく違いあり (下の、比べられない訳より先に見る)
-  if (replayed.notFound) {
-    return {
-      report: { ...base, verdict: { verdict: "differs", reason: "not-found" }, replay },
-      pictures,
-      captured: located,
-    };
-  }
-  // 撮った時の絵は、スクロールバーを隠して撮ってある。隠せなかった再生の絵とは、比べない
-  if (!replayed.scrollbarsHidden) {
-    return {
-      report: { ...base, verdict: undetermined("replay-failed", "scrollbars-not-hidden"), replay },
-      pictures,
-      captured: located,
-    };
-  }
+  const limits = facts.settle;
+  /** 再生して、比べて、判定を出す。1 度ぶん。 */
+  const attempt = async (): Promise<CheckResult> => {
+    let replayed: ReplayResult;
+    try {
+      replayed = await replayer.replay({
+        wacz: bytes,
+        pageUrl: facts.page.url,
+        timestamp,
+        viewport: facts.viewport,
+        devicePixelRatio,
+        limits,
+      });
+    } catch (error) {
+      if (!(error instanceof ReplayError)) throw error;
+      return stop(undetermined("replay-failed", error.problem), picture.webp);
+    }
 
-  let replayedPixels: Pixels;
-  try {
-    replayedPixels = await decodeImage(replayed.webp);
-  } catch (error) {
-    if (!(error instanceof ImageError)) throw error;
+    const replay = {
+      settle: replayed.settle,
+      capturedEndedBy: limits.endedBy,
+      moving: replayed.moving,
+      notFound: replayed.notFound,
+      requests: {
+        total: replayed.requests.total,
+        failed: replayed.requests.failed.map((item) => ({
+          ...item,
+          recordedStatus: recorded.get(canonical(item.url)),
+        })),
+      },
+      outside: replayed.outside,
+    };
+    const pictures = { captured: picture.webp, replayed: replayed.webp };
+    // 「記録に無い」の表示は、絵を見るまでもなく違いあり (下の、比べられない訳より先に見る)
+    if (replayed.notFound) {
+      return {
+        report: { ...base, verdict: { verdict: "differs", reason: "not-found" }, replay },
+        pictures,
+        captured: located,
+      };
+    }
+    // 撮った時の絵は、スクロールバーを隠して撮ってある。隠せなかった再生の絵とは、比べない
+    if (!replayed.scrollbarsHidden) {
+      return {
+        report: {
+          ...base,
+          verdict: undetermined("replay-failed", "scrollbars-not-hidden"),
+          replay,
+        },
+        pictures,
+        captured: located,
+      };
+    }
+
+    let replayedPixels: Pixels;
+    try {
+      replayedPixels = await decodeImage(replayed.webp);
+    } catch (error) {
+      if (!(error instanceof ImageError)) throw error;
+      return {
+        report: { ...base, verdict: undetermined("replay-failed", "not-an-image"), replay },
+        pictures,
+        captured: located,
+      };
+    }
+    let comparison: Comparison;
+    try {
+      comparison = comparePixels(capturedPixels, replayedPixels, {
+        tolerance: thresholds.tolerance,
+        exclude: replayed.moving.map((region) => region.rect),
+      });
+    } catch (error) {
+      if (!(error instanceof SizeMismatch)) throw error;
+      return {
+        report: { ...base, verdict: undetermined("size-mismatch", error.message), replay },
+        pictures,
+        captured: located,
+      };
+    }
+    const { diff, ...numbers } = comparison;
     return {
-      report: { ...base, verdict: undetermined("replay-failed", "not-an-image"), replay },
-      pictures,
+      report: { ...base, verdict: judge(thresholds, replayed, comparison), replay, numbers },
+      pictures: { ...pictures, diff: await encodeLosslessWebp(diff) },
       captured: located,
     };
-  }
-  let comparison: Comparison;
-  try {
-    comparison = comparePixels(capturedPixels, replayedPixels, {
-      tolerance: thresholds.tolerance,
-      exclude: replayed.moving.map((region) => region.rect),
-    });
-  } catch (error) {
-    if (!(error instanceof SizeMismatch)) throw error;
-    return {
-      report: { ...base, verdict: undetermined("size-mismatch", error.message), replay },
-      pictures,
-      captured: located,
-    };
-  }
-  const { diff, ...numbers } = comparison;
-  return {
-    report: { ...base, verdict: judge(thresholds, replayed, comparison), replay, numbers },
-    pictures: { ...pictures, diff: await encodeLosslessWebp(diff) },
-    captured: located,
   };
+
+  const first = await attempt();
+  if (first.report.verdict.verdict !== "differs") return withAttempts(first, [first]);
+  const second = await attempt();
+  return withAttempts(chosen(first, second), [first, second]);
 };

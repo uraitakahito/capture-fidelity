@@ -84,17 +84,20 @@ const shown = (webp: Uint8Array, overrides: Partial<ReplayResult> = {}): ReplayR
   ...overrides,
 });
 
-/** 作り物の再生。呼ばれた回を控える。 */
+/** 作り物の再生。呼ばれた回を控える。答えを並べて渡すと、呼ばれた順に返す (足りなければ、最後の物)。 */
 const replayerOf = (
-  answer: ReplayResult | Error,
+  answers: ReplayResult | Error | (ReplayResult | Error)[],
   product = PRODUCT,
 ): Pick<Replayer, "product" | "replay"> & { calls: ReplayRequest[] } => {
   const calls: ReplayRequest[] = [];
+  const queue = Array.isArray(answers) ? answers : [answers];
   return {
     product,
     calls,
     replay: (request) => {
+      const answer = queue[Math.min(calls.length, queue.length - 1)];
       calls.push(request);
+      if (answer === undefined) throw new Error("答えが無い");
       return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
     },
   };
@@ -552,5 +555,118 @@ describe("checkWacz", () => {
 
     expect(result.report.replay?.settle).toEqual({ endedBy: "deadline", waitedMs: 3004 });
     expect(result.report.replay?.capturedEndedBy).toBe("quiet");
+  });
+});
+
+describe("checkWacz: 「違いあり」は、2 度とも違った時だけ", () => {
+  /** 左上の 4x4 (16 画素) だけが違う絵と、全部が違う絵。 */
+  const cornerDiffers = () => picture(WHITE, RED);
+  const allDiffers = () => picture(RED);
+  const checkWith = async (...answers: (ReplayResult | Error)[]) => {
+    const replayer = replayerOf(answers);
+    const result = await checkWacz(waczWith(await picture(WHITE)), replayer, THRESHOLDS);
+    return { result, calls: replayer.calls };
+  };
+
+  it("「同じ」「判じられない」なら、1 度しか再生しない", async () => {
+    const same = await checkWith(shown(await picture(WHITE)));
+    const failed = await checkWith(new ReplayError("frame-missing", "枠が出ない"));
+
+    expect(same.calls).toHaveLength(1);
+    expect(same.result.report.attempts).toEqual([
+      {
+        verdict: { verdict: "same" },
+        comparedRatio: 1,
+        differentRatio: 0,
+        settle: { endedBy: "quiet", waitedMs: 1100 },
+      },
+    ]);
+    expect(failed.calls).toHaveLength(1);
+    expect(failed.result.report.attempts).toEqual([
+      { verdict: { verdict: "undetermined", reason: "replay-failed", detail: "frame-missing" } },
+    ]);
+  });
+
+  it("2 度目が「同じ」なら「同じ」で、絵も数も 2 度目の物", async () => {
+    const white = await picture(WHITE);
+
+    const { result, calls } = await checkWith(shown(await allDiffers()), shown(white));
+
+    expect(verdictOf(result)).toEqual({ verdict: "same" });
+    expect(result.report.numbers?.different).toBe(0);
+    expect(result.pictures.replayed).toEqual(white);
+    // 2 度目も、1 度目と同じ頼みで再生する
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toEqual(calls[0]);
+    // 1 度目が違った事は、残る
+    expect(result.report.attempts).toMatchObject([
+      { verdict: { verdict: "differs", reason: "pixels" }, differentRatio: 1 },
+      { verdict: { verdict: "same" }, differentRatio: 0 },
+    ]);
+  });
+
+  it("2 度目が「判じられない」なら「判じられない」 (再生に失敗した時も)", async () => {
+    const wide = await checkWith(
+      shown(await allDiffers()),
+      shown(await picture(WHITE), {
+        moving: [{ kind: "canvas", rect: { x: 0, y: 0, width: 16, height: 12 } }],
+      }),
+    );
+    const failed = await checkWith(
+      shown(await allDiffers()),
+      new ReplayError("frame-missing", "枠が出ない"),
+    );
+
+    expect(verdictOf(wide.result)).toEqual({
+      verdict: "undetermined",
+      reason: "too-little-compared",
+    });
+    expect(verdictOf(failed.result)).toEqual({
+      verdict: "undetermined",
+      reason: "replay-failed",
+      detail: "frame-missing",
+    });
+    // 再生の絵が無くても、1 度目が違った事は残る
+    expect(failed.result.pictures.replayed).toBeUndefined();
+    expect(failed.result.report.attempts).toMatchObject([
+      { verdict: { verdict: "differs" } },
+      { verdict: { verdict: "undetermined" } },
+    ]);
+  });
+
+  it("2 度とも違えば「違いあり」で、どちらの順でも、違いの小さい方を見せる", async () => {
+    const corner = shown(await cornerDiffers());
+    const all = shown(await allDiffers());
+
+    for (const answers of [
+      [corner, all],
+      [all, corner],
+    ]) {
+      const { result, calls } = await checkWith(...answers);
+
+      expect(calls).toHaveLength(2);
+      expect(verdictOf(result)).toEqual({ verdict: "differs", reason: "pixels" });
+      expect(result.report.numbers?.different).toBe(16);
+      expect(result.pictures.replayed).toEqual(corner.webp);
+    }
+  });
+
+  it("「記録に無い」は、絵の違いより大きい違いとして扱う", async () => {
+    const missing = shown(await picture(WHITE), { notFound: true });
+    const all = shown(await allDiffers());
+
+    const mixed = [await checkWith(missing, all), await checkWith(all, missing)];
+    const both = await checkWith(missing, missing);
+
+    for (const { result } of mixed) {
+      expect(verdictOf(result)).toEqual({ verdict: "differs", reason: "pixels" });
+    }
+    expect(verdictOf(both.result)).toEqual({ verdict: "differs", reason: "not-found" });
+  });
+
+  it("2 度目の途中で繋ぎが切れたら、1 度目の「違いあり」を答えにせず、投げる", async () => {
+    await expect(checkWith(shown(await allDiffers()), new Error("Target closed"))).rejects.toThrow(
+      "Target closed",
+    );
   });
 });
