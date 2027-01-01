@@ -37,11 +37,21 @@ When a replay comes out as Differs, the page is replayed once more:
 - If both are Differs, the answer is the one with fewer differing pixels. A page the viewer could
   not find counts as the larger difference.
 
-A page that changes its pictures by itself can show the next picture when the replay takes a
-little longer, and then differs without being broken. Two replays make that rarer, but do not rule
-it out. In return, a page that breaks only now and then is less likely to be reported as Differs;
-the result of each replay is kept in `attempts`, in `report.json` and in
-[the service's answer](/service/).
+A page that changes its pictures by itself can differ in one replay without being broken. Two
+replays make that rarer, but do not rule it out. In return, a page that breaks only now and then is
+less likely to be reported as Differs; the result of each replay is kept in `attempts`, in
+`report.json` and in [the service's answer](/service/).
+
+## A replay that ran late does not count
+
+A replay waits no longer than the longest wait recorded at capture time. When the page or the
+machine is busy, the wait can still end late, and a page that changes its pictures by itself then
+shows the next one. A replay whose wait ended more than 0.3 seconds late is not counted, whatever it
+showed, and the page is replayed again.
+
+At most four replays are made, counting the late ones. If they do not settle the result, it is
+Undetermined, with the reason `replay-late`. That can also happen to a page that is broken: look at
+`attempts`, where the replays that were not counted have `late` set to `true`.
 
 ## Where the defaults come from
 

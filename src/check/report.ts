@@ -11,6 +11,7 @@ const UNDETERMINED: Record<UndeterminedReason, string> = {
   "settle-unknown": "撮った時の待ち方の記録が無い",
   "page-date-unreadable": "撮った時刻を読めない",
   "replay-failed": "再生できなかった",
+  "replay-late": "再生の待ちが延びた",
   "size-mismatch": "絵の大きさが違う",
   "too-little-compared": "動く所が広い",
 };
@@ -59,15 +60,16 @@ const pictureCell = (title: string, path: string | undefined): string =>
     ? `<figure><figcaption>${title}</figcaption><p class="none">無し</p></figure>`
     : `<figure><figcaption>${title}</figcaption><a href="${escapeHtml(path)}"><img loading="lazy" src="${escapeHtml(path)}" alt="${title}"></a></figure>`;
 
-/** 2 度再生した時だけ、回ごとの判定を 1 行にする。1 度なら空。 */
+/** 2 度以上再生した時だけ、回ごとの判定を 1 行にする。1 度なら空。 */
 export const attemptsLine = ({ attempts = [] }: CheckReport): string =>
   attempts.length < 2
     ? ""
     : `再生 ${String(attempts.length)} 度: ${attempts
         .map(
-          ({ verdict, differentRatio }) =>
+          ({ verdict, differentRatio, late }) =>
             verdictLabel(verdict) +
-            (differentRatio === undefined ? "" : ` ${percent(differentRatio)}`),
+            (differentRatio === undefined ? "" : ` ${percent(differentRatio)}`) +
+            (late === true ? "・延びたので数えない" : ""),
         )
         .join(" → ")}`;
 

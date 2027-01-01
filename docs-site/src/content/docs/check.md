@@ -46,7 +46,8 @@ replayed.
 
 The result in `report.json` is `same`, `differs` or `undetermined`; what each means is on the
 [Overview](/) page. `attempts` holds the result of each replay: a page that Differs is
-[replayed twice](/thresholds/#differs-takes-two-replays).
+[replayed twice](/thresholds/#differs-takes-two-replays), and a replay that ran late is
+[done over](/thresholds/#a-replay-that-ran-late-does-not-count).
 
 ## Exit status
 

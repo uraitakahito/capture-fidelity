@@ -4,8 +4,10 @@
  * 再生するのは、比べられると分かった時だけ: 撮った時の絵が無い・撮った Chromium の版が違う・
  * 待ち方の記録が無い WACZ は、再生せずに「判じられない」にする (再生しても、比べる相手が無い)。
  *
- * 「違いあり」は、2 度とも違った時だけ出す。写真がひとりでに切り替わるページは、再生の待ちが少し延びると、
- * 次の写真を撮ってしまい、崩れていなくても違って見える。1 度目が違った時だけ、もう 1 度再生する。
+ * 「違いあり」は、2 度とも違った時だけ出す。1 度目が違った時だけ、もう 1 度再生する。
+ *
+ * 待ちが延びた再生は、結果が何でも数えずに、し直す。写真がひとりでに切り替わるページは、待ちが延びると
+ * 次の写真を撮ってしまい、崩れていなくても違って見える。再生は、合わせて `MAX_REPLAYS` 度まで。
  */
 import { decodeImage, encodeLosslessWebp, ImageError } from "../compare/image.js";
 import { type Comparison, comparePixels, type Pixels, SizeMismatch } from "../compare/pixels.js";
@@ -15,7 +17,7 @@ import {
   type Replayer,
   type ReplayResult,
 } from "../replay/replayer.js";
-import type { SettleResult } from "../replay/settle.js";
+import { isLate, type SettleResult } from "../replay/settle.js";
 import { timestampOf } from "../wacz/cdxj.js";
 import { AFTER_LOAD } from "../wacz/facts.js";
 import { openWacz } from "../wacz/wacz.js";
@@ -54,6 +56,9 @@ export interface Numbers {
   rows: Comparison["rows"];
 }
 
+/** 再生する回数の上限。数えなかった (待ちが延びた) 回も入る。 */
+export const MAX_REPLAYS = 4;
+
 /** 再生 1 度ぶんの、判定と数。 */
 export interface Attempt {
   verdict: Verdict;
@@ -62,6 +67,8 @@ export interface Attempt {
   differentRatio?: number;
   /** 再生できた時だけ在る。 */
   settle?: SettleResult;
+  /** 待ちが延びたか。延びた回は、答えを決める時に数えない。再生できた時だけ在る。 */
+  late?: boolean;
 }
 
 export interface CheckReport {
@@ -85,8 +92,8 @@ export interface CheckReport {
   /** 2 枚を比べられた時だけ在る。 */
   numbers?: Numbers;
   /**
-   * 再生した順の、回ごとの結果 (1 つか 2 つ)。再生しなかった時は無い。上の判定・数・再生の事は、
-   * この内の 1 つの物 (`chosen` で選ぶ)。
+   * 再生した順の、回ごとの結果 (1 つから `MAX_REPLAYS` まで)。再生しなかった時は無い。上の数と再生の
+   * 事は、この内の 1 つの物。判定も同じだが、訳が replay-late の時だけは、回をまとめて見た物。
    */
   attempts?: Attempt[];
 }
@@ -126,28 +133,58 @@ const canonical = (url: string): string => {
 const differenceOf = (result: CheckResult): number =>
   result.report.numbers?.differentRatio ?? Number.POSITIVE_INFINITY;
 
-/**
- * 「違いあり」だった 1 度目と、もう 1 度再生した 2 度目から、答えにする方を選ぶ。2 度目が違わなければ
- * (「同じ」か「判じられない」) 2 度目。2 度とも違えば、違いの小さい方 (並べば 1 度目)。
- */
-const chosen = (first: CheckResult, second: CheckResult): CheckResult =>
-  second.report.verdict.verdict === "differs" && differenceOf(first) <= differenceOf(second)
-    ? first
-    : second;
-
-const attemptOf = ({ report }: CheckResult): Attempt => ({
+const attemptOf = ({ report }: CheckResult, late: boolean): Attempt => ({
   verdict: report.verdict,
   ...(report.numbers !== undefined && {
     comparedRatio: report.numbers.comparedRatio,
     differentRatio: report.numbers.differentRatio,
   }),
-  ...(report.replay !== undefined && { settle: report.replay.settle }),
+  ...(report.replay !== undefined && { settle: report.replay.settle, late }),
 });
 
-const withAttempts = (result: CheckResult, attempts: readonly CheckResult[]): CheckResult => ({
-  ...result,
-  report: { ...result.report, attempts: attempts.map(attemptOf) },
-});
+/**
+ * 答えが決まるまで再生し、回ごとの結果を添えて返す。
+ *
+ * - 待ちが延びた回は、数えない
+ * - 数えた回が違わなければ (「同じ」か「判じられない」)、それが答え
+ * - 数えた 2 度とも違えば、違いの小さい方 (並べば 1 度目) が答え
+ * - `MAX_REPLAYS` 度で決まらなければ「判じられない」。絵と数は、数えた「違いあり」が在ればその回の物、
+ *   無ければ最後の回の物
+ */
+const replayUntilDecided = async (
+  attempt: () => Promise<CheckResult>,
+  lateOf: (result: CheckResult) => boolean,
+): Promise<CheckResult> => {
+  const attempts: Attempt[] = [];
+  const answer = (result: CheckResult, verdict = result.report.verdict): CheckResult => ({
+    ...result,
+    report: { ...result.report, verdict, attempts },
+  });
+  /** 数えた「違いあり」。 */
+  let differed: CheckResult | undefined;
+  for (;;) {
+    const result = await attempt();
+    const late = lateOf(result);
+    attempts.push(attemptOf(result, late));
+    if (!late) {
+      if (result.report.verdict.verdict !== "differs") return answer(result);
+      if (differed !== undefined) {
+        return answer(differenceOf(differed) <= differenceOf(result) ? differed : result);
+      }
+      differed = result;
+    }
+    if (attempts.length >= MAX_REPLAYS) {
+      const lates = attempts.filter((item) => item.late === true).length;
+      return answer(
+        differed ?? result,
+        undetermined(
+          "replay-late",
+          `${String(attempts.length)} 度の内 ${String(lates)} 度の待ちが延びた`,
+        ),
+      );
+    }
+  }
+};
 
 export const checkWacz = async (
   bytes: Uint8Array,
@@ -311,8 +348,8 @@ export const checkWacz = async (
     };
   };
 
-  const first = await attempt();
-  if (first.report.verdict.verdict !== "differs") return withAttempts(first, [first]);
-  const second = await attempt();
-  return withAttempts(chosen(first, second), [first, second]);
+  return replayUntilDecided(
+    attempt,
+    ({ report }) => report.replay !== undefined && isLate(limits, report.replay.settle),
+  );
 };
